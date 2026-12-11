@@ -1,0 +1,10 @@
+{
+  "indexes": [
+    { "collectionGroup": "rentCharges", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "residentId", "order": "ASCENDING" }, { "fieldPath": "month", "order": "DESCENDING" } ] },
+    { "collectionGroup": "rentCharges", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "month", "order": "ASCENDING" } ] },
+    { "collectionGroup": "payments", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "residentId", "order": "ASCENDING" }, { "fieldPath": "date", "order": "DESCENDING" } ] },
+    { "collectionGroup": "depositTxns", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "residentId", "order": "ASCENDING" }, { "fieldPath": "date", "order": "DESCENDING" } ] },
+    { "collectionGroup": "allocations", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "residentId", "order": "ASCENDING" }, { "fieldPath": "startDate", "order": "DESCENDING" } ] }
+  ],
+  "fieldOverrides": []
+}

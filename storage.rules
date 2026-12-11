@@ -1,0 +1,22 @@
+rules_version = '2';
+
+// Resident photos and identity documents are private to the administrator (FRD §5.3, §9).
+// Set the admin e-mail with:  npm run set-admin -- you@example.com
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == "admin@example.com"
+        && request.auth.token.firebase.sign_in_provider == "password";
+    }
+    match /residents/{residentId}/{allPaths=**} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.size < 5 * 1024 * 1024
+        && (request.resource.contentType.matches('image/(jpeg|png|webp)') || request.resource.contentType == 'application/pdf');
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
