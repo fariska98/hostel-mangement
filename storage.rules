@@ -1,12 +1,12 @@
 rules_version = '2';
 
 // Resident photos and identity documents are private to the administrator (FRD §5.3, §9).
-// Set the admin e-mail with:  npm run set-admin -- you@example.com
+// Set the administrator with:  npm run set-admin -- <admin uid>
 service firebase.storage {
   match /b/{bucket}/o {
     function isAdmin() {
       return request.auth != null
-        && request.auth.token.email == "admin@example.com"
+        && request.auth.uid == "ADMIN_UID_NOT_SET"
         && request.auth.token.firebase.sign_in_provider == "password";
     }
     match /residents/{residentId}/{allPaths=**} {

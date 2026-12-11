@@ -2,7 +2,8 @@ rules_version = '2';
 
 // Hostel Management – Firestore security rules
 // Only the single administrator account can read or write anything (FRD §4, §9, BR-01/02).
-// Set the admin e-mail with:  npm run set-admin -- you@example.com   (then deploy rules)
+// Only the administrator account (by Firebase Auth user ID, so no e-mail is published) has access.
+// Set it with:  npm run set-admin -- <admin uid>   (then npm run deploy:rules)
 // Financial history is append-only: payments, deposit entries, rent charges, allocations and audit
 // logs can never be deleted, and amounts/months of payments cannot be edited – only voided.
 service cloud.firestore {
@@ -10,7 +11,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return request.auth != null
-        && request.auth.token.email == "admin@example.com"
+        && request.auth.uid == "ADMIN_UID_NOT_SET"
         && request.auth.token.firebase.sign_in_provider == "password";
     }
     function d() { return request.resource.data; }

@@ -42,10 +42,12 @@ You need Node.js 20 or newer.
 ```bash
 npm install
 cp .env.production.example .env.production.local     # then fill in the values from step 6
-npm run set-admin -- admin@yourhostel.com             # the email from step 3
+npm run set-admin -- <admin uid>                      # Authentication → Users → "User UID" of the account from step 3
 ```
 
-`set-admin` writes the administrator email into `firestore.rules` and `storage.rules`. Only that account, signed in with a password, can read or write any data.
+`set-admin` writes the administrator's user ID into `firestore.rules` and `storage.rules`. Only that account, signed in with a password, can read or write any data. The rules name a user ID rather than an email, so a public repository reveals nothing personal, and nobody can claim admin by registering the admin's email first.
+
+To hand the hostel to a new administrator: create their account under Authentication → Users, run `set-admin` with their UID, then `npm run deploy:rules`.
 
 Create `.firebaserc` with your project ID:
 
@@ -60,7 +62,7 @@ npx -y firebase-tools@13.35.1 login
 npm run deploy
 ```
 
-This builds the static site into `out/` and deploys Hosting, Firestore rules and indexes, and Storage rules. The site is then live at `https://your-project-id.web.app`.
+This builds the static site into `out/` and deploys Hosting, Firestore rules and indexes, and Storage rules. If Storage is not set up yet (step 1.5), deploy the rest with `npx next build && npx -y firebase-tools@13.35.1 deploy --only hosting,firestore`. The site is then live at `https://your-project-id.web.app`.
 
 Firestore indexes take a few minutes to build after the first deploy. Until they finish, statements and payment lists may show an index error.
 
@@ -116,7 +118,7 @@ npm run seed:emulator    # once: creates the admin user in the Auth emulator
 npm run dev              # terminal 2: http://localhost:3000
 ```
 
-Sign in with the admin email from `firestore.rules` and the password `admin12345`. An amber bar at the top shows you are in emulator mode.
+Sign in with `admin@example.com` and the password `admin12345`. The seed script gives this emulator account the same user ID that the rules name as admin. An amber bar at the top shows you are in emulator mode.
 
 | Emulator | Port |
 |---|---|
