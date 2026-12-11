@@ -80,8 +80,8 @@ export function RentStatement({ resident, data, reload }: { resident: Resident; 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-4 text-sm">
           <span>Billed <b>{formatINR(totalDue)}</b></span>
-          <span>Paid <b className="text-emerald-700">{formatINR(totalPaid)}</b></span>
-          <span>Outstanding <b className={totalDue - totalPaid > 0 ? "text-red-700" : ""}>{formatINR(totalDue - totalPaid)}</b></span>
+          <span>Paid <b className="text-positive">{formatINR(totalPaid)}</b></span>
+          <span>Outstanding <b className={totalDue - totalPaid > 0 ? "text-negative" : ""}>{formatINR(totalDue - totalPaid)}</b></span>
         </div>
         <div className="flex gap-2 print:hidden">
           <Button variant="outline" size="sm" onClick={() => exportStatement(resident, data.charges, data.payments)}>Export statement</Button>
@@ -178,7 +178,7 @@ export function PaymentTable({ payments, onVoid, onEdit, showResident = true }: 
             <TableRow key={p.id} className={p.status === "void" ? "text-muted-foreground" : undefined}>
               <TableCell>
                 <ReceiptLink type="payment" id={p.id}>{p.receiptNo}</ReceiptLink>
-                {p.status === "void" && <Pill className="ml-1.5 bg-red-100 text-red-800" >VOID</Pill>}
+                {p.status === "void" && <Pill className="ml-1.5 bg-negative-soft text-negative" >VOID</Pill>}
                 {p.edits?.length > 0 && <div className="text-xs text-muted-foreground">corrected</div>}
               </TableCell>
               <TableCell className="whitespace-nowrap">{formatDate(p.date)}</TableCell>
@@ -250,7 +250,7 @@ export function DepositPanel({ resident, deposits, reload }: { resident: Residen
               {deposits.map((t) => (
                 <TableRow key={t.id} className={t.status === "void" ? "text-muted-foreground" : undefined}>
                   <TableCell className="whitespace-nowrap">{formatDate(t.date)}</TableCell>
-                  <TableCell>{DEP_LABEL[t.type]} {t.status === "void" && <Pill className="bg-red-100 text-red-800">VOID</Pill>}</TableCell>
+                  <TableCell>{DEP_LABEL[t.type]} {t.status === "void" && <Pill className="bg-negative-soft text-negative">VOID</Pill>}</TableCell>
                   <TableCell className={`text-right tabular-nums ${t.status === "void" ? "line-through" : ""}`}>{t.type === "adjusted" || t.type === "refunded" ? "−" : "+"}{formatINR(t.amount)}</TableCell>
                   <TableCell className="hidden sm:table-cell">{t.mode}{t.receiptNo && <> · <ReceiptLink type="deposit" id={t.id}>{t.receiptNo}</ReceiptLink></>}</TableCell>
                   <TableCell className="hidden max-w-xs truncate md:table-cell">{[t.remarks, t.voidReason && `Void: ${t.voidReason}`].filter(Boolean).join(" · ") || "—"}</TableCell>

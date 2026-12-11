@@ -3,6 +3,11 @@ export function errMsg(e: unknown): string {
     const code = (e as { code?: string }).code;
     if (code === "permission-denied") return "Permission denied. Only the administrator account can make this change.";
     if (code === "unavailable") return "Network unavailable. Check your internet connection and try again.";
+    // A missing or still-building composite index (new project, or just after a deploy). The console
+    // link in Firebase's message is for developers; the indexes ship with the app, so it only needs time.
+    if (code === "failed-precondition" && /index/i.test(e.message)) {
+      return "The database is still preparing this view (it can take a few minutes after setup). Please try again shortly.";
+    }
     return e.message.replace(/^Firebase(Error)?:\s*/, "");
   }
   return String(e);

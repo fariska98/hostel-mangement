@@ -4,7 +4,23 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
-import { CheckCircle2, FileSpreadsheet, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleX, Copy, FileSpreadsheet, Upload } from "lucide-react";
+
+// One flag line in the review: the icon says the kind (error / duplicate / warning / ok), the text says what.
+function Flag({ kind, children }: { kind: "error" | "dup" | "warn" | "ok"; children: React.ReactNode }) {
+  const m = {
+    error: [CircleX, "text-negative", "Error"],
+    dup: [Copy, "text-brand", "Duplicate"],
+    warn: [AlertTriangle, "text-warning-ink", "Warning"],
+    ok: [CheckCircle2, "text-positive", "OK"],
+  } as const;
+  const [Icon, cls, sr] = m[kind];
+  return (
+    <div className={`flex items-start gap-1.5 ${cls}`}>
+      <Icon className="mt-0.5 size-3.5 flex-none" aria-hidden /><span className="sr-only">{sr}: </span><span>{children}</span>
+    </div>
+  );
+}
 import { db } from "@/lib/firebase";
 import { useStore } from "@/lib/store";
 import type { ImportBatch } from "@/lib/types";
@@ -285,7 +301,7 @@ function ResidentReview({ rows, opts, setOpts, onBack, onImport, busy }: {
           </div>
         )}
         {plan.capacityShort.length > 0 && (
-          <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900 sm:col-span-2 dark:bg-amber-950 dark:text-amber-100">
+          <div className="rounded-lg bg-warning-soft p-2 text-xs text-warning-ink sm:col-span-2">
             {plan.capacityShort.join(" · ")} – extra residents will be imported without a bed and flagged. Increase room capacity first to avoid this.
           </div>
         )}
@@ -316,9 +332,9 @@ function ResidentReview({ rows, opts, setOpts, onBack, onImport, busy }: {
                     <TableCell className="text-right tabular-nums">{r.deposit !== null ? formatINR(r.deposit) : "—"}</TableCell>
                     <TableCell>{r.status}</TableCell>
                     <TableCell className="max-w-sm text-xs">
-                      {r.errors.map((e) => <div key={e} className="text-red-700">✕ {e}</div>)}
-                      {r.duplicateOf && <div className="text-sky-700">= existing {r.duplicateOf}</div>}
-                      {r.issues.map((e) => <div key={e} className="text-amber-700">! {e}</div>)}
+                      {r.errors.map((e) => <Flag key={e} kind="error">{e}</Flag>)}
+                      {r.duplicateOf && <Flag kind="dup">Same as existing {r.duplicateOf}</Flag>}
+                      {r.issues.map((e) => <Flag key={e} kind="warn">{e}</Flag>)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -372,7 +388,7 @@ function PaymentReview({ rows, importFlagged, setImportFlagged, onBack, onImport
                   <TableRow key={`${r.rowNo}-${i}`}>
                     <TableCell>{r.rowNo}</TableCell><TableCell>{r.residentLabel}</TableCell><TableCell>{r.month ? monthLabel(r.month) : "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.amount !== null ? formatINR(r.amount) : "—"}</TableCell><TableCell>{r.date ?? "—"}</TableCell><TableCell>{r.mode}</TableCell>
-                    <TableCell className="text-xs">{r.errors.map((e) => <div key={e} className="text-red-700">✕ {e}</div>)}{r.issues.map((e) => <div key={e} className="text-amber-700">! {e}</div>)}</TableCell>
+                    <TableCell className="text-xs">{r.errors.map((e) => <Flag key={e} kind="error">{e}</Flag>)}{r.issues.map((e) => <Flag key={e} kind="warn">{e}</Flag>)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -410,7 +426,7 @@ function Reconciliation({ result, fileName, sheetName, resRows, payRows, onAgain
   const fmt = (k: string, v: unknown) => (MONEY.has(k) ? formatINR(v as number) : String(v));
   return (
     <div className="grid gap-4">
-      <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+      <div className="flex items-center gap-2 rounded-xl border border-[#a7e3c4] bg-positive-soft p-4 text-positive-ink">
         <CheckCircle2 className="size-5" /> Import finished: {fileName} / {sheetName}
       </div>
       <div className="rounded-xl border bg-card p-4">
@@ -426,9 +442,9 @@ function Reconciliation({ result, fileName, sheetName, resRows, payRows, onAgain
           {PAIRS.filter(([a]) => a in rec).map(([a, b]) => {
             const diff = (rec[a] as number) - (rec[b] as number);
             return (
-              <div key={a} className={diff ? "text-amber-700" : "text-emerald-700"}>
-                {diff ? `! ${LABELS[a].split(" – ")[0]} differs by ${formatINR(Math.abs(diff))} – explained by skipped / unmatched rows above.` : `✓ ${LABELS[a].split(" – ")[0]} matches the source.`}
-              </div>
+              <Flag key={a} kind={diff ? "warn" : "ok"}>
+                {diff ? `${LABELS[a].split(" – ")[0]} differs by ${formatINR(Math.abs(diff))}, explained by the skipped or unmatched rows above.` : `${LABELS[a].split(" – ")[0]} matches the source.`}
+              </Flag>
             );
           })}
         </div>

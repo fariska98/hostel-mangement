@@ -109,8 +109,8 @@ export default function RentLedgerPage() {
       </div>
 
       {charges && unbilled.length > 0 && (
-        <div className="mb-4 flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-amber-900 dark:bg-amber-950 print:hidden">
-          <div className="text-sm text-amber-900 dark:text-amber-100">
+        <div className="mb-4 flex flex-col gap-3 rounded-xl border border-[#fcd98a] bg-warning-soft p-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
+          <div className="text-sm text-warning-ink">
             <b>{unbilled.length}</b> staying resident(s) are not billed for {monthLabel(month)} (≈ {formatINR(sumPaise(unbilled.map((r) => r.current!.monthlyRent)))}).
             <div className="mt-1 text-xs opacity-80">{unbilled.slice(0, 6).map((r) => r.fullName).join(", ")}{unbilled.length > 6 ? "…" : ""}</div>
           </div>

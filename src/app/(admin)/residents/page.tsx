@@ -10,7 +10,7 @@ import { formatINR, paiseToNumber } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import { exportTable } from "@/lib/export";
 import {
-  EmptyState, ExportMenu, LinkButton, LoadingBlock, NativeSelect, PageHeader, Pager, ResidentStatusBadge, SearchInput, TableWrap, usePagination,
+  Avatar, EmptyState, ExportMenu, LinkButton, LoadingBlock, NativeSelect, PageHeader, Pager, ResidentStatusBadge, SearchInput, TableWrap, usePagination,
 } from "@/components/common";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -26,7 +26,10 @@ function ResidentsList() {
   const params = useSearchParams();
   const { residents, floors, rooms, settings, loading } = useStore();
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState<ResidentStatus | "all">("active");
+  const [status, setStatus] = useState<ResidentStatus | "all">(() => {
+    const st = params.get("status");
+    return st === "vacated" || st === "archived" || st === "all" ? st : "active";
+  });
   const [type, setType] = useState("all");
   const [floorId, setFloorId] = useState("all");
   const [roomId, setRoomId] = useState("all");
@@ -110,7 +113,7 @@ function ResidentsList() {
         </NativeSelect>
       </div>
       {reviewCount > 0 && (
-        <label className="mb-3 flex w-fit items-center gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100 print:hidden">
+        <label className="mb-3 flex w-fit items-center gap-2 rounded-lg bg-warning-soft px-3 py-1.5 text-xs text-warning-ink print:hidden">
           <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} />
           <AlertTriangle className="size-3.5" /> Only records needing review ({reviewCount})
         </label>
@@ -139,10 +142,15 @@ function ResidentsList() {
                 {pg.slice.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell>
-                      <Link href={`/residents/view/?id=${r.id}`} className="font-medium hover:underline">{r.fullName}</Link>
-                      <div className="text-xs text-muted-foreground">
-                        {r.code}
-                        {r.needsReview && <span className="ml-1.5 text-amber-700">· needs review</span>}
+                      <div className="flex items-center gap-3">
+                        <Avatar name={r.fullName} seed={r.id} size={34} />
+                        <div className="min-w-0">
+                          <Link href={`/residents/view/?id=${r.id}`} className="font-medium hover:text-brand">{r.fullName}</Link>
+                          <div className="text-xs text-muted-foreground">
+                            {r.code}
+                            {r.needsReview && <span className="ml-1.5 font-medium text-warning-ink">· needs review</span>}
+                          </div>
+                        </div>
                       </div>
                     </TableCell>
                     <TableCell className="tabular-nums">{r.phone || "—"}</TableCell>

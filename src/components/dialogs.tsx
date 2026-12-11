@@ -205,7 +205,7 @@ export function VacateDialog({ resident, open, onOpenChange, onDone }: Base & { 
       <div className="grid gap-2 rounded-lg border p-3 text-sm">
         <div className="flex justify-between">
           <span className="text-muted-foreground">Outstanding rent</span>
-          <b className={dues ? "text-red-700" : ""}>{dues === null ? "…" : formatINR(dues)}</b>
+          <b className={dues ? "text-negative" : ""}>{dues === null ? "…" : formatINR(dues)}</b>
         </div>
         <div className="flex justify-between">
           <span className="text-muted-foreground">Deposit / advance balance</span>
@@ -375,7 +375,7 @@ export function PaymentDialog({ open, onOpenChange, onDone, residentId, month }:
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               <span>Due <b>{formatINR(charge.amountDue)}</b></span>
               <span>Paid <b>{formatINR(charge.amountPaid)}</b></span>
-              <span>Balance <b className={charge.amountDue - charge.amountPaid > 0 ? "text-red-700" : "text-emerald-700"}>{formatINR(charge.amountDue - charge.amountPaid)}</b></span>
+              <span>Balance <b className={charge.amountDue - charge.amountPaid > 0 ? "text-negative" : "text-positive"}>{formatINR(charge.amountDue - charge.amountPaid)}</b></span>
             </div>
           ) : (
             <div className="grid gap-2">
@@ -403,7 +403,7 @@ export function PaymentDialog({ open, onOpenChange, onDone, residentId, month }:
       <Field label="Remarks">
         <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} />
       </Field>
-      {resident && resident.status !== "active" && <p className="text-xs text-amber-700">Note: {resident.fullName} is {resident.status}.</p>}
+      {resident && resident.status !== "active" && <p className="text-xs text-warning-ink">Note: {resident.fullName} is {resident.status}.</p>}
     </Shell>
   );
 }

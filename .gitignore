@@ -47,3 +47,6 @@ next-env.d.ts
 
 # firebase deploy cache
 /.firebase/
+
+# design review screenshots and reports
+/.taste-skill/

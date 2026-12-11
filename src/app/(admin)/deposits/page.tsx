@@ -183,7 +183,7 @@ export default function DepositsPage() {
                     <TableRow key={t.id} className={t.status === "void" ? "text-muted-foreground" : undefined}>
                       <TableCell className="whitespace-nowrap">{formatDate(t.date)}</TableCell>
                       <TableCell><Link href={`/residents/view/?id=${t.residentId}`} className="hover:underline">{t.residentName}</Link></TableCell>
-                      <TableCell>{LABEL[t.type]} {t.status === "void" && <Pill className="bg-red-100 text-red-800">VOID</Pill>}</TableCell>
+                      <TableCell>{LABEL[t.type]} {t.status === "void" && <Pill className="bg-negative-soft text-negative">VOID</Pill>}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatINR(t.amount)}</TableCell>
                       <TableCell className="hidden sm:table-cell">{t.mode}{t.receiptNo && <> · <ReceiptLink type="deposit" id={t.id}>{t.receiptNo}</ReceiptLink></>}</TableCell>
                       <TableCell className="hidden max-w-xs truncate md:table-cell">{t.remarks || "—"}</TableCell>

@@ -64,7 +64,7 @@ export default function RoomsPage() {
         </label>
         <div className="ml-auto flex flex-wrap gap-2">
           {(["available", "occupied", "maintenance"] as const).map((s) => (
-            <span key={s} className="flex items-center gap-1.5"><span className={cn("size-3 rounded border", BED_STYLES[s].tile)} />{BED_STYLES[s].label}</span>
+            <span key={s} className="flex items-center gap-1.5"><span className={cn("size-3 rounded-[3px]", BED_STYLES[s].dot)} />{BED_STYLES[s].label}</span>
           ))}
         </div>
       </div>
@@ -117,11 +117,11 @@ export default function RoomsPage() {
                               <button
                                 key={b.id}
                                 onClick={() => setBedDlg(b)}
-                                className={cn("min-w-0 rounded-md border px-2 py-1.5 text-left text-xs transition-colors", BED_STYLES[b.status].tile)}
+                                className={cn("min-w-0 rounded-md border-2 px-2.5 py-2 text-left text-[13px] transition-colors", BED_STYLES[b.status].tile)}
                                 title={`${b.code} – ${BED_STYLES[b.status].label}${r ? `: ${r.fullName}` : ""}`}
                               >
-                                <div className="font-semibold">{b.label}</div>
-                                <div className="truncate opacity-80">{r ? r.fullName : BED_STYLES[b.status].label}</div>
+                                <div className="flex items-center gap-1.5 font-semibold"><span className={cn("size-2 rounded-full", BED_STYLES[b.status].dot)} />{b.label}</div>
+                                <div className="truncate">{r ? r.fullName : BED_STYLES[b.status].label}</div>
                               </button>
                             );
                           })}

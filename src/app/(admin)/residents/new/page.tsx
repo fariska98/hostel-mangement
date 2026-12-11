@@ -113,7 +113,7 @@ export default function NewResidentPage() {
         </div>
       </div>
 
-      <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
+      <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t bg-surface px-4 py-3 sm:mx-0 sm:rounded-lg sm:border">
         <Button type="button" variant="outline" onClick={() => router.back()} disabled={busy}>Cancel</Button>
         <Button type="submit" disabled={busy}>{busy && <Spinner />} Save resident</Button>
       </div>

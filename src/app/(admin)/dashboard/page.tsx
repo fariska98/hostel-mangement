@@ -1,18 +1,42 @@
 "use client";
 
+// The dashboard answers one question first: has this month's rent come in, and who still owes?
+// Then: where are the free beds (the bed map, this app's own picture of the building), and who is
+// arriving or leaving.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { AlertTriangle, BedDouble, CalendarClock, CircleDollarSign, LogOut, Users } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { chargesForMonth, generateLedger, outstandingTotal, unpaidCharges } from "@/lib/services/rent";
-import type { RentCharge } from "@/lib/types";
+import type { Bed, RentCharge } from "@/lib/types";
 import { addDays, currentMonth, daysBetween, formatDate, monthLabel, todayISO } from "@/lib/dates";
 import { formatINR, sumPaise } from "@/lib/money";
-import { errMsg } from "@/lib/utils-extra";
-import { EmptyState, LinkButton, LoadingBlock, PageHeader, Pill, Spinner, StatCard } from "@/components/common";
+import { errMsg, naturalCompare } from "@/lib/utils-extra";
+import { Avatar, BED_STYLES, LinkButton, LoadingBlock, PageHeader, Spinner } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { PaymentDialog } from "@/components/dialogs";
+import { cn } from "@/lib/utils";
+
+function Card({ title, aside, children, className, tinted }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string; tinted?: boolean }) {
+  return (
+    <section className={cn("rounded-lg border", tinted ? "border-brand-track bg-brand-soft" : "bg-card", className)}>
+      <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 pt-4 pb-3">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {aside}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function MoreLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:text-brand-ink">
+      {children} <ArrowRight className="size-3.5" />
+    </Link>
+  );
+}
 
 export default function DashboardPage() {
   const { beds, residents, rooms, floors, loading } = useStore();
@@ -20,6 +44,7 @@ export default function DashboardPage() {
   const [charges, setCharges] = useState<RentCharge[] | null>(null);
   const [unpaid, setUnpaid] = useState<RentCharge[] | null>(null);
   const [outstanding, setOutstanding] = useState<number | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [pay, setPay] = useState<{ residentId: string; month: string } | null>(null);
 
@@ -29,8 +54,9 @@ export default function DashboardPage() {
       setCharges(c);
       setUnpaid(u);
       setOutstanding(o);
+      setFailed(null);
     } catch (e) {
-      toast.error(errMsg(e));
+      setFailed(errMsg(e));
     }
   }, [month]);
   useEffect(() => {
@@ -45,9 +71,11 @@ export default function DashboardPage() {
   const maintenance = activeBeds.filter((b) => b.status === "maintenance").length;
   const expected = charges ? sumPaise(charges.map((c) => c.amountDue)) : 0;
   const collected = charges ? sumPaise(charges.map((c) => c.amountPaid)) : 0;
+  const toCollect = expected - collected;
+  const earlier = outstanding !== null && charges ? Math.max(0, outstanding - toCollect) : null;
   const billedIds = new Set((charges ?? []).map((c) => c.residentId));
   const unbilled = staying.filter((r) => !billedIds.has(r.id));
-  const estimate = sumPaise(staying.map((r) => r.current!.monthlyRent));
+  const pct = expected ? Math.round((collected / expected) * 100) : 0;
 
   const today = todayISO();
   const moveOuts = active
@@ -69,17 +97,34 @@ export default function DashboardPage() {
       if (c.month < e.oldest) e.oldest = c.month;
       m.set(c.residentId, e);
     }
-    return [...m.entries()].sort((a, b) => b[1].balance - a[1].balance);
+    // Oldest debt first, then the largest.
+    return [...m.entries()].sort((a, b) => a[1].oldest.localeCompare(b[1].oldest) || b[1].balance - a[1].balance);
   }, [unpaid]);
 
   const freeByRoom = useMemo(() => {
     const out: { room: string; floor: string; labels: string[]; category: string }[] = [];
-    for (const r of rooms.filter((r) => r.active)) {
+    for (const r of rooms.filter((r) => r.active).sort((a, b) => naturalCompare(a.number, b.number))) {
       const free = beds.filter((b) => b.roomId === r.id && b.active && b.status === "available");
-      if (free.length) out.push({ room: r.number, floor: floors.find((f) => f.id === r.floorId)?.name ?? "", labels: free.map((b) => b.label), category: r.category });
+      if (free.length) out.push({ room: r.number, floor: floors.find((f) => f.id === r.floorId)?.name ?? "", labels: free.map((b) => b.label).sort(), category: r.category });
     }
     return out;
   }, [rooms, beds, floors]);
+
+  const floorMap = useMemo(() => {
+    const byId = new Map(residents.map((r) => [r.id, r.fullName]));
+    return floors
+      .filter((f) => f.active)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || naturalCompare(a.name, b.name))
+      .map((f) => {
+        const fRooms = rooms.filter((r) => r.floorId === f.id && r.active).sort((a, b) => naturalCompare(a.number, b.number));
+        const groups = fRooms.map((r) => ({
+          room: r.number,
+          beds: beds.filter((b) => b.roomId === r.id && b.active).sort((a, b) => naturalCompare(a.label, b.label)),
+        }));
+        const all = groups.flatMap((g) => g.beds);
+        return { id: f.id, name: f.name, groups, total: all.length, occ: all.filter((b) => b.status === "occupied").length, byId };
+      });
+  }, [floors, rooms, beds, residents]);
 
   async function generate() {
     setGenerating(true);
@@ -96,11 +141,20 @@ export default function DashboardPage() {
 
   if (loading) return <LoadingBlock />;
 
+  const finding = !charges
+    ? `${monthLabel(month)} · ${formatDate(today)}`
+    : expected === 0
+      ? `No rent billed for ${monthLabel(month)} yet · ${formatDate(today)}`
+      : toCollect > 0
+        ? `${formatINR(toCollect)} of ${monthLabel(month)} rent still to collect · ${formatDate(today)}`
+        : `All ${monthLabel(month)} rent collected · ${formatDate(today)}`;
+  const DUE_ROWS = 6;
+
   return (
     <>
       <PageHeader
         title="Dashboard"
-        description={`${monthLabel(month)} · ${formatDate(today)}`}
+        description={finding}
         actions={
           <>
             <LinkButton variant="outline" href="/residents/new/">New admission</LinkButton>
@@ -110,139 +164,207 @@ export default function DashboardPage() {
       />
 
       {floors.length === 0 && (
-        <div className="mb-5 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
-          <b>Getting started:</b> set the hostel name in <Link className="underline" href="/settings/">Settings</Link>, add floors, rooms and beds under{" "}
-          <Link className="underline" href="/rooms/">Rooms &amp; Beds</Link> – or import your existing Excel workbook from{" "}
-          <Link className="underline" href="/import/">Excel Import</Link>.
+        <div className="mb-6 rounded-lg bg-brand-soft px-5 py-4 text-[15px] text-brand-ink">
+          <b>Getting started:</b> set the hostel name in <Link className="font-medium underline underline-offset-2" href="/settings/">Settings</Link>, add floors, rooms and beds under{" "}
+          <Link className="font-medium underline underline-offset-2" href="/rooms/">Rooms &amp; Beds</Link>, or import your existing Excel workbook from{" "}
+          <Link className="font-medium underline underline-offset-2" href="/import/">Excel Import</Link>.
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label="Total beds" value={activeBeds.length} hint={`${rooms.filter((r) => r.active).length} rooms`} icon={<BedDouble className="size-4" />} />
-        <StatCard label="Occupied beds" value={occupied} tone="info" hint={activeBeds.length ? `${Math.round((occupied / activeBeds.length) * 100)}% occupancy` : undefined} />
-        <StatCard label="Available beds" value={available} tone="good" hint={maintenance ? `${maintenance} under maintenance` : "None under maintenance"} />
-        <StatCard label="Residents staying" value={staying.length} icon={<Users className="size-4" />} hint={`${active.length - staying.length} active without bed`} />
-        <StatCard label={`Rent expected – ${monthLabel(month)}`} value={charges ? formatINR(expected) : <Spinner />} hint={unbilled.length ? `${unbilled.length} not billed yet (≈ ${formatINR(estimate)} total)` : "All residents billed"} icon={<CircleDollarSign className="size-4" />} />
-        <StatCard label="Collected this month" value={charges ? formatINR(collected) : <Spinner />} tone="good" hint={expected ? `${Math.round((collected / expected) * 100)}% of expected` : undefined} />
-        <StatCard label="Outstanding this month" value={charges ? formatINR(expected - collected) : <Spinner />} tone={expected - collected > 0 ? "bad" : "good"} />
-        <StatCard label="Total outstanding (all months)" value={outstanding === null ? <Spinner /> : formatINR(outstanding)} tone={outstanding ? "bad" : "good"} />
-      </div>
-
-      {charges && unbilled.length > 0 && (
-        <div className="mt-4 flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-amber-900 dark:bg-amber-950">
-          <p className="text-sm text-amber-900 dark:text-amber-100">
-            <b>{unbilled.length}</b> staying resident(s) have no rent entry for {monthLabel(month)} yet.
-          </p>
-          <Button onClick={generate} disabled={generating}>
-            {generating && <Spinner />} Generate {monthLabel(month)} ledger
-          </Button>
+      {failed && (
+        <div role="alert" className="mb-6 flex flex-col gap-3 rounded-lg bg-negative-soft px-5 py-4 text-[15px] text-negative-ink sm:flex-row sm:items-center sm:justify-between">
+          <span>{failed}</span>
+          <Button variant="outline" onClick={load}>Try again</Button>
         </div>
       )}
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border bg-card p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 font-medium"><AlertTriangle className="size-4 text-red-600" /> Rent due</h2>
-            <Link href="/rent/" className="text-xs text-primary hover:underline">Rent ledger →</Link>
-          </div>
-          {unpaid === null ? <LoadingBlock /> : dueByResident.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">No outstanding rent 🎉</p>
-          ) : (
-            <ul className="divide-y">
-              {dueByResident.slice(0, 8).map(([id, d]) => (
-                <li key={id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <div className="min-w-0">
-                    <Link href={`/residents/view/?id=${id}`} className="font-medium hover:underline">{d.name}</Link>
-                    <div className="truncate text-xs text-muted-foreground">
-                      {d.code} · {d.bed || "no bed"} · {d.months.length} month(s) since {monthLabel(d.oldest)}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid min-w-0 grid-cols-1 gap-6">
+          {/* 1. The month's money: the answer figure, its progress against the plan, and the split of what is owed. */}
+          <Card tinted title={`${monthLabel(month)} rent`} aside={<MoreLink href="/rent/">Rent ledger</MoreLink>}>
+            <div className="px-5 pb-5">
+              {!charges ? <div className="py-8"><Spinner className="mx-auto" /></div> : (
+                <>
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="text-[34px] leading-10 font-bold tracking-[-0.02em] tabular-nums">{formatINR(collected)}</span>
+                    <span className="text-[15px] text-muted-foreground">collected of <span className="font-medium text-foreground tabular-nums">{formatINR(expected)}</span> billed</span>
+                  </div>
+                  <div className="mt-4 h-3 overflow-hidden rounded-full bg-surface" role="img" aria-label={`${pct}% of billed rent collected`}>
+                    <div className="h-full rounded-full bg-brand" style={{ width: `${expected ? Math.min(100, (collected / expected) * 100) : 0}%` }} />
+                  </div>
+                  <div className="mt-1.5 flex justify-between text-xs text-muted-foreground tabular-nums">
+                    <span>{pct}% collected</span>
+                    <span>{formatINR(expected)} billed</span>
+                  </div>
+                  <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-brand-track">
+                    <div className="sm:pr-5">
+                      <dt className="text-sm text-muted-foreground">Still to collect this month</dt>
+                      <dd className={cn("mt-1 text-2xl font-semibold tabular-nums", toCollect > 0 ? "text-negative" : "text-positive")}>{formatINR(toCollect)}</dd>
                     </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="font-medium tabular-nums text-red-700">{formatINR(d.balance)}</span>
-                    <Button size="xs" variant="outline" onClick={() => setPay({ residentId: id, month: d.oldest })}>Pay</Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          {dueByResident.length > 8 && <p className="mt-2 text-xs text-muted-foreground">+ {dueByResident.length - 8} more residents with dues</p>}
-        </section>
+                    <div className="sm:px-5">
+                      <dt className="text-sm text-muted-foreground">Unpaid from earlier months</dt>
+                      <dd className={cn("mt-1 text-2xl font-semibold tabular-nums", earlier ? "text-negative" : "text-foreground")}>{earlier === null ? "—" : formatINR(earlier)}</dd>
+                    </div>
+                    <div className="sm:pl-5">
+                      <dt className="text-sm text-muted-foreground">Residents who owe rent</dt>
+                      <dd className="mt-1 text-2xl font-semibold tabular-nums">{unpaid === null ? "—" : dueByResident.length}<span className="ml-1 text-sm font-normal text-muted-foreground">of {staying.length} staying</span></dd>
+                    </div>
+                  </dl>
+                  {unbilled.length > 0 && (
+                    <div className="mt-5 flex flex-col gap-3 rounded-lg bg-warning-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-sm text-warning-ink">
+                        <b>{unbilled.length}</b> staying resident(s) have no {monthLabel(month)} rent entry yet.
+                      </p>
+                      <Button onClick={generate} disabled={generating}>
+                        {generating && <Spinner />} Bill {monthLabel(month)} rent
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </Card>
 
-        <section className="rounded-xl border bg-card p-4">
-          <h2 className="mb-3 flex items-center gap-2 font-medium"><CalendarClock className="size-4 text-amber-600" /> Upcoming move-outs (next 30 days)</h2>
-          {moveOuts.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">No move-out notices recorded.</p>
-          ) : (
-            <ul className="divide-y">
-              {moveOuts.map((r) => {
-                const d = daysBetween(today, r.expectedVacateDate!);
-                return (
-                  <li key={r.id} className="flex items-center justify-between py-2 text-sm">
-                    <Link href={`/residents/view/?id=${r.id}`} className="hover:underline">
-                      {r.fullName} <span className="text-xs text-muted-foreground">{r.current?.bedCode}</span>
-                    </Link>
-                    <span className={d < 0 ? "text-red-700" : "text-muted-foreground"}>
-                      {formatDate(r.expectedVacateDate)} {d < 0 ? "(overdue)" : d === 0 ? "(today)" : `(in ${d}d)`}
+          {/* 2. Who still owes: the job this screen exists for, one click per resident. */}
+          <Card
+            title="Who still owes"
+            aside={dueByResident.length > DUE_ROWS ? <MoreLink href="/reports/?tab=collection">All {dueByResident.length} residents</MoreLink> : <span className="text-sm text-muted-foreground">Oldest unpaid first</span>}
+          >
+            {unpaid === null ? <div className="pb-6"><LoadingBlock /></div> : dueByResident.length === 0 ? (
+              <p className="px-5 pb-6 text-[15px] text-muted-foreground">No rent outstanding. Every billed month is paid.</p>
+            ) : (
+              <ul className="pb-2">
+                {dueByResident.slice(0, DUE_ROWS).map(([id, d]) => (
+                  <li key={id} className="flex items-center gap-3 border-t border-[#f2ecef] px-5 py-2.5">
+                    <Avatar name={d.name} seed={id} size={36} />
+                    <div className="min-w-0 flex-1">
+                      <Link href={`/residents/view/?id=${id}`} className="block truncate font-medium hover:text-brand">{d.name}</Link>
+                      <div className="truncate text-[13px] text-muted-foreground">
+                        {d.bed || "No bed"} · {d.months.length === 1 ? monthLabel(d.oldest) : `${d.months.length} months since ${monthLabel(d.oldest)}`}
+                      </div>
+                    </div>
+                    <span className="text-right font-semibold tabular-nums text-negative sm:w-24">{formatINR(d.balance)}</span>
+                    <Button variant="outline" size="sm" className="sm:w-16" onClick={() => setPay({ residentId: id, month: d.oldest })}>Pay</Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          {/* 3. The building, bed by bed: this app's own picture. */}
+          <Card
+            title="Beds"
+            aside={
+              <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" aria-label="Legend">
+                {([["occupied", occupied], ["available", available], ["maintenance", maintenance]] as const)
+                  .filter(([k, n]) => n > 0 || k !== "maintenance")
+                  .map(([k, n]) => (
+                    <li key={k} className="flex items-center gap-1.5">
+                      <span className={cn("size-3 rounded-[3px]", BED_STYLES[k].dot)} aria-hidden />
+                      <span className="text-muted-foreground">{BED_STYLES[k].label}</span>
+                      <span className="font-semibold tabular-nums">{n}</span>
+                    </li>
+                  ))}
+              </ul>
+            }
+          >
+            <div className="grid grid-cols-1 gap-4 px-5 pb-5">
+              {floorMap.length === 0 && <p className="text-[15px] text-muted-foreground">No floors yet. Add them under <Link href="/rooms/" className="font-medium text-brand">Rooms &amp; Beds</Link>.</p>}
+              {floorMap.map((f) => (
+                <div key={f.id} className="grid grid-cols-1 gap-3 border-t border-[#f2ecef] pt-4 first:border-0 first:pt-0 md:grid-cols-[148px_minmax(0,1fr)]">
+                  <div>
+                    <div className="font-medium">{f.name}</div>
+                    <div className="text-[13px] text-muted-foreground tabular-nums">{f.occ} of {f.total} beds taken</div>
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-3">
+                    {f.groups.map((g) => (
+                      <Link key={g.room} href="/rooms/" className="group grid justify-items-start gap-1" title={`Room ${g.room}`}>
+                        <div className="flex gap-[3px]">
+                          {g.beds.map((b: Bed) => (
+                            <span
+                              key={b.id}
+                              title={`${b.code} · ${b.status === "occupied" ? f.byId.get(b.residentId ?? "") ?? "Occupied" : BED_STYLES[b.status].label}`}
+                              className={cn("size-6 rounded-[5px] transition-transform group-hover:-translate-y-0.5", BED_STYLES[b.status].dot)}
+                            />
+                          ))}
+                          {g.beds.length === 0 && <span className="size-6 rounded-[5px] bg-muted" />}
+                        </div>
+                        <span className="text-xs text-muted-foreground tabular-nums group-hover:text-brand-ink">{g.room}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+
+        {/* Rail: what changes in the building. */}
+        <div className="grid min-w-0 grid-cols-1 gap-6">
+          <Card title="Free beds" aside={<span className="text-sm text-muted-foreground tabular-nums">{available} free</span>}>
+            {freeByRoom.length === 0 ? <p className="px-5 pb-5 text-[15px] text-muted-foreground">Every bed is taken.</p> : (
+              <ul className="pb-2">
+                {freeByRoom.slice(0, 5).map((x) => (
+                  <li key={x.room} className="flex items-center justify-between gap-3 border-t border-[#f2ecef] px-5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="font-medium">Room {x.room}</div>
+                      <div className="truncate text-[13px] text-muted-foreground">{x.floor} · {x.category}</div>
+                    </div>
+                    <span className="flex flex-wrap justify-end gap-1">
+                      {x.labels.map((l) => (
+                        <span key={l} className="inline-flex size-7 items-center justify-center rounded-md bg-positive-soft text-[13px] font-semibold text-positive-ink">{l}</span>
+                      ))}
                     </span>
                   </li>
-                );
-              })}
-            </ul>
-          )}
-          <h3 className="mt-4 mb-2 flex items-center gap-2 text-sm font-medium"><LogOut className="size-4 text-muted-foreground" /> Recently vacated (30 days)</h3>
-          {recentVacated.length === 0 ? <p className="text-sm text-muted-foreground">None</p> : (
-            <ul className="grid gap-1 text-sm">
-              {recentVacated.slice(0, 6).map((r) => (
-                <li key={r.id} className="flex justify-between">
-                  <Link href={`/residents/view/?id=${r.id}`} className="hover:underline">{r.fullName}</Link>
-                  <span className="text-muted-foreground">{formatDate(r.vacatedDate)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                ))}
+              </ul>
+            )}
+            {freeByRoom.length > 5 && <div className="px-5 pb-4"><MoreLink href="/rooms/">{freeByRoom.length - 5} more rooms</MoreLink></div>}
+          </Card>
 
-        <section className="rounded-xl border bg-card p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 font-medium"><BedDouble className="size-4 text-emerald-600" /> Available beds</h2>
-            <Link href="/rooms/" className="text-xs text-primary hover:underline">Layout →</Link>
-          </div>
-          {freeByRoom.length === 0 ? <EmptyState title="No free beds" /> : (
-            <ul className="grid gap-1.5 text-sm">
-              {freeByRoom.slice(0, 12).map((x) => (
-                <li key={x.room} className="flex items-center justify-between gap-2">
-                  <span>Room {x.room} <span className="text-xs text-muted-foreground">{x.floor} · {x.category}</span></span>
-                  <span className="flex flex-wrap justify-end gap-1">{x.labels.map((l) => <Pill key={l} className="bg-emerald-100 text-emerald-800">{l}</Pill>)}</span>
-                </li>
-              ))}
-              {freeByRoom.length > 12 && <li className="text-xs text-muted-foreground">+ {freeByRoom.length - 12} more rooms</li>}
-            </ul>
-          )}
-        </section>
+          <Card title="Leaving soon" aside={<span className="text-sm text-muted-foreground">Next 30 days</span>}>
+            {moveOuts.length === 0 ? (
+              <p className="px-5 pb-5 text-[15px] text-muted-foreground">No move-out notices recorded.</p>
+            ) : (
+              <ul className="pb-2">
+                {moveOuts.slice(0, 6).map((r) => {
+                  const d = daysBetween(today, r.expectedVacateDate!);
+                  return (
+                    <li key={r.id} className="flex items-center gap-3 border-t border-[#f2ecef] px-5 py-2.5">
+                      <Avatar name={r.fullName} seed={r.id} size={32} />
+                      <Link href={`/residents/view/?id=${r.id}`} className="min-w-0 flex-1 truncate font-medium hover:text-brand">{r.fullName}</Link>
+                      <span className={cn("text-right text-[13px] tabular-nums", d < 0 ? "font-medium text-negative" : "text-muted-foreground")}>
+                        {d < 0 ? `${-d}d overdue` : d === 0 ? "Today" : formatDate(r.expectedVacateDate)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
 
-        <section className="rounded-xl border bg-card p-4">
-          <h2 className="mb-3 font-medium">Floor occupancy</h2>
-          <div className="grid gap-3">
-            {floors.filter((f) => f.active).map((f) => {
-              const fb = activeBeds.filter((b) => b.floorId === f.id);
-              const occ = fb.filter((b) => b.status === "occupied").length;
-              const pct = fb.length ? Math.round((occ / fb.length) * 100) : 0;
-              return (
-                <div key={f.id}>
-                  <div className="mb-1 flex justify-between text-xs"><span>{f.name}</span><span className="tabular-nums text-muted-foreground">{occ}/{fb.length} · {pct}%</span></div>
-                  <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-sky-500" style={{ width: `${pct}%` }} /></div>
-                </div>
-              );
-            })}
-            {floors.length === 0 && <p className="text-sm text-muted-foreground">No floors yet.</p>}
-          </div>
+          <Card title="Left recently" aside={<span className="text-sm text-muted-foreground">Last 30 days</span>}>
+            {recentVacated.length === 0 ? <p className="px-5 pb-5 text-[15px] text-muted-foreground">Nobody has left in the last 30 days.</p> : (
+              <ul className="pb-2">
+                {recentVacated.slice(0, 5).map((r) => (
+                  <li key={r.id} className="flex items-center gap-3 border-t border-[#f2ecef] px-5 py-2.5">
+                    <Avatar name={r.fullName} seed={r.id} size={32} />
+                    <Link href={`/residents/view/?id=${r.id}`} className="min-w-0 flex-1 truncate font-medium hover:text-brand">{r.fullName}</Link>
+                    <span className="text-[13px] text-muted-foreground tabular-nums">{formatDate(r.vacatedDate)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {recentVacated.length > 5 && <div className="px-5 pb-4"><MoreLink href="/residents/?status=vacated">{recentVacated.length - 5} more</MoreLink></div>}
+          </Card>
+
           {review.length > 0 && (
-            <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-              <b>{review.length}</b> imported record(s) need review.{" "}
-              <Link href="/residents/?review=1" className="underline">Review now</Link>
+            <div className="rounded-lg bg-warning-soft px-5 py-4 text-sm text-warning-ink">
+              <b>{review.length}</b> imported record(s) need a check.{" "}
+              <Link href="/residents/?review=1" className="font-medium underline underline-offset-2">Review them</Link>
             </div>
           )}
-        </section>
+        </div>
       </div>
 
       <PaymentDialog

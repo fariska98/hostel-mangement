@@ -29,7 +29,11 @@ const REPORTS = [
 ] as const;
 
 export default function ReportsPage() {
-  const [tab, setTab] = useState<string>("residents");
+  // A link may open a given report (/reports/?tab=collection). Rendered only after sign-in, so window exists.
+  const [tab, setTab] = useState<string>(() => {
+    const t = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab");
+    return REPORTS.some(([id]) => id === t) ? t! : "residents";
+  });
   const { settings, loading } = useStore();
   if (loading) return <LoadingBlock />;
   return (
@@ -281,7 +285,7 @@ function CollectionReport() {
               <Table>
                 <TableHeader><TableRow><TableHead>Resident</TableHead><TableHead>Bed</TableHead><TableHead className="text-right">Months</TableHead><TableHead className="text-right">Expected</TableHead><TableHead className="text-right">Collected</TableHead><TableHead className="text-right">Outstanding</TableHead></TableRow></TableHeader>
                 <TableBody>{perResident.map(([id, r]) => (
-                  <TableRow key={id}><TableCell><Link className="hover:underline" href={`/residents/view/?id=${id}`}>{r.name}</Link> <span className="text-xs text-muted-foreground">{r.code}</span></TableCell><TableCell>{r.bed || "—"}</TableCell><TableCell className="text-right">{r.months}</TableCell><TableCell className="text-right tabular-nums">{formatINR(r.due)}</TableCell><TableCell className="text-right tabular-nums">{formatINR(r.paid)}</TableCell><TableCell className={`text-right tabular-nums ${r.due - r.paid > 0 ? "font-medium text-red-700" : ""}`}>{formatINR(r.due - r.paid)}</TableCell></TableRow>
+                  <TableRow key={id}><TableCell><Link className="hover:underline" href={`/residents/view/?id=${id}`}>{r.name}</Link> <span className="text-xs text-muted-foreground">{r.code}</span></TableCell><TableCell>{r.bed || "—"}</TableCell><TableCell className="text-right">{r.months}</TableCell><TableCell className="text-right tabular-nums">{formatINR(r.due)}</TableCell><TableCell className="text-right tabular-nums">{formatINR(r.paid)}</TableCell><TableCell className={`text-right tabular-nums ${r.due - r.paid > 0 ? "font-medium text-negative" : ""}`}>{formatINR(r.due - r.paid)}</TableCell></TableRow>
                 ))}</TableBody>
               </Table>
             </TableWrap>

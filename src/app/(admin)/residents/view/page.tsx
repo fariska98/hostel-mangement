@@ -13,7 +13,7 @@ import { deleteFile, uploadDocument, uploadPhoto } from "@/lib/services/files";
 import { formatINR } from "@/lib/money";
 import { daysBetween, formatDate, monthLabel, todayISO } from "@/lib/dates";
 import { errMsg } from "@/lib/utils-extra";
-import { ConfirmDialog, EmptyState, KV, LinkButton, LoadingBlock, Pill, ResidentStatusBadge, Spinner, TableWrap } from "@/components/common";
+import { Avatar, ConfirmDialog, EmptyState, KV, LinkButton, LoadingBlock, Pill, ResidentStatusBadge, Spinner, TableWrap } from "@/components/common";
 import { AdmitDialog, NoticeDialog, PaymentDialog, RentChangeDialog, TransferDialog, VacateDialog, DepositDialog } from "@/components/dialogs";
 import { DepositPanel, RentStatement, useResidentFinance } from "@/components/statement";
 import { PrivateImage, openPrivateFile } from "@/components/private-file";
@@ -100,9 +100,11 @@ function ResidentView() {
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-4">
           <div className="relative">
-            <PrivateImage path={r.photoPath} alt={r.fullName} className="size-20 rounded-xl border sm:size-24" />
+            {r.photoPath
+              ? <PrivateImage path={r.photoPath} alt={r.fullName} className="size-20 rounded-xl border sm:size-24" />
+              : <Avatar name={r.fullName} seed={r.id} size={88} className="rounded-xl" />}
             <button
-              className="absolute -right-1.5 -bottom-1.5 flex size-7 items-center justify-center rounded-full border bg-background shadow-sm hover:bg-muted print:hidden"
+              className="absolute -right-1.5 -bottom-1.5 flex size-7 items-center justify-center rounded-full border bg-surface hover:bg-brand-soft print:hidden"
               onClick={() => photoInput.current?.click()}
               title="Upload photo"
               disabled={!!uploading}
@@ -122,7 +124,7 @@ function ResidentView() {
             <div className="mt-2 text-sm">
               {cur ? (
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="flex items-center gap-1"><BedDouble className="size-4 text-sky-600" /> Bed <b>{cur.bedCode}</b> · {cur.floorName}</span>
+                  <span className="flex items-center gap-1"><BedDouble className="size-4 text-brand" /> Bed <b>{cur.bedCode}</b> · {cur.floorName}</span>
                   <span>Rent <b>{formatINR(cur.monthlyRent)}</b>/month</span>
                   <span className="text-muted-foreground">since {formatDate(cur.startDate)} ({stayDays} days)</span>
                 </span>
@@ -159,7 +161,7 @@ function ResidentView() {
       </div>
 
       {r.needsReview && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+        <div className="mb-4 rounded-xl border border-[#fcd98a] bg-warning-soft p-3 text-sm text-warning-ink">
           <div className="flex items-center justify-between gap-2">
             <b className="flex items-center gap-1.5"><AlertTriangle className="size-4" /> Imported record needs review</b>
             <Button size="xs" variant="outline" onClick={() => markReviewed(r.id).then(() => toast.success("Marked as reviewed")).catch((e) => toast.error(errMsg(e)))}>Mark reviewed</Button>
@@ -172,7 +174,7 @@ function ResidentView() {
       )}
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border bg-card p-3"><div className="text-xs text-muted-foreground">Outstanding rent</div><div className={`mt-1 text-lg font-semibold tabular-nums ${outstanding ? "text-red-700" : ""}`}>{outstanding === null ? "…" : formatINR(outstanding)}</div></div>
+        <div className="rounded-xl border bg-card p-3"><div className="text-xs text-muted-foreground">Outstanding rent</div><div className={`mt-1 text-lg font-semibold tabular-nums ${outstanding ? "text-negative" : ""}`}>{outstanding === null ? "…" : formatINR(outstanding)}</div></div>
         <div className="rounded-xl border bg-card p-3"><div className="text-xs text-muted-foreground">Deposit balance</div><div className="mt-1 text-lg font-semibold tabular-nums">{formatINR(r.deposit.balance)}</div></div>
         <div className="rounded-xl border bg-card p-3"><div className="text-xs text-muted-foreground">Last payment</div><div className="mt-1 text-sm font-medium">{fin.data?.payments.find((p) => p.status === "valid") ? `${formatINR(fin.data.payments.find((p) => p.status === "valid")!.amount)} · ${formatDate(fin.data.payments.find((p) => p.status === "valid")!.date)}` : "—"}</div></div>
         <div className="rounded-xl border bg-card p-3"><div className="text-xs text-muted-foreground">Stays</div><div className="mt-1 text-lg font-semibold">{allocs?.length ?? "…"}</div></div>
@@ -241,7 +243,7 @@ function ResidentView() {
                     <TableRow key={a.id}>
                       <TableCell><b>{a.bedCode}</b> <span className="text-xs text-muted-foreground">{a.floorName}</span></TableCell>
                       <TableCell>{formatDate(a.startDate)}</TableCell>
-                      <TableCell>{a.endDate ? formatDate(a.endDate) : <Pill className="bg-emerald-100 text-emerald-800">current</Pill>}</TableCell>
+                      <TableCell>{a.endDate ? formatDate(a.endDate) : <Pill className="bg-positive-soft text-positive-ink">current</Pill>}</TableCell>
                       <TableCell className="text-right tabular-nums">
                         {formatINR(a.monthlyRent)}
                         {a.rentChanges?.length > 0 && (
