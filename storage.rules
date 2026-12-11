@@ -6,7 +6,7 @@ service firebase.storage {
   match /b/{bucket}/o {
     function isAdmin() {
       return request.auth != null
-        && request.auth.uid == "ADMIN_UID_NOT_SET"
+        && request.auth.uid == "9bfOcZMxrRY9EsZQC4BQf5okpMg2"
         && request.auth.token.firebase.sign_in_provider == "password";
     }
     match /residents/{residentId}/{allPaths=**} {

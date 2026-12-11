@@ -11,7 +11,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return request.auth != null
-        && request.auth.uid == "ADMIN_UID_NOT_SET"
+        && request.auth.uid == "9bfOcZMxrRY9EsZQC4BQf5okpMg2"
         && request.auth.token.firebase.sign_in_provider == "password";
     }
     function d() { return request.resource.data; }
