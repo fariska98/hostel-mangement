@@ -201,7 +201,7 @@ function OccupancyReport() {
             <TableRow key={r.room.id}>
               <TableCell><b>{r.room.number}</b> <span className="text-xs text-muted-foreground">{r.floor}</span></TableCell><TableCell>{r.room.category}</TableCell>
               <TableCell className="text-right">{r.capacity}</TableCell><TableCell className="text-right">{r.occupied}</TableCell><TableCell className="text-right">{r.available}</TableCell>
-              <TableCell>{r.availableBeds || "—"}</TableCell><TableCell className="hidden max-w-md text-xs md:table-cell">{r.residents || "—"}</TableCell>
+              <TableCell>{r.availableBeds || "—"}</TableCell><TableCell className="hidden max-w-md whitespace-normal text-xs md:table-cell">{r.residents || "—"}</TableCell>
             </TableRow>
           ))}</TableBody>
         </Table>

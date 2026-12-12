@@ -49,15 +49,17 @@ export default function DashboardPage() {
   const [pay, setPay] = useState<{ residentId: string; month: string } | null>(null);
 
   const load = useCallback(async () => {
-    try {
-      const [c, u, o] = await Promise.all([chargesForMonth(month), unpaidCharges(300), outstandingTotal()]);
-      setCharges(c);
-      setUnpaid(u);
-      setOutstanding(o);
-      setFailed(null);
-    } catch (e) {
-      setFailed(errMsg(e));
-    }
+    // Load each figure on its own, so one slow or failing query never leaves the whole page spinning.
+    const [c, u, o] = await Promise.allSettled([chargesForMonth(month), unpaidCharges(300), outstandingTotal()]);
+    setCharges(c.status === "fulfilled" ? c.value : []);
+    setUnpaid(u.status === "fulfilled" ? u.value : []);
+    if (o.status === "fulfilled") setOutstanding(o.value);
+    else if (u.status === "fulfilled" && u.value.length < 300)
+      // Every unpaid month is already loaded, so the total can be added up here.
+      setOutstanding(sumPaise(u.value.map((x) => Math.max(0, x.amountDue - x.amountPaid))));
+    else setOutstanding(null);
+    const firstError = [c, u].find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+    setFailed(firstError ? errMsg(firstError.reason) : null);
   }, [month]);
   useEffect(() => {
     load();

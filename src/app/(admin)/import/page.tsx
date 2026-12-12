@@ -331,7 +331,7 @@ function ResidentReview({ rows, opts, setOpts, onBack, onImport, busy }: {
                     <TableCell className="text-right tabular-nums">{r.monthlyRent !== null ? formatINR(r.monthlyRent) : "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.deposit !== null ? formatINR(r.deposit) : "—"}</TableCell>
                     <TableCell>{r.status}</TableCell>
-                    <TableCell className="max-w-sm text-xs">
+                    <TableCell className="max-w-sm whitespace-normal text-xs">
                       {r.errors.map((e) => <Flag key={e} kind="error">{e}</Flag>)}
                       {r.duplicateOf && <Flag kind="dup">Same as existing {r.duplicateOf}</Flag>}
                       {r.issues.map((e) => <Flag key={e} kind="warn">{e}</Flag>)}

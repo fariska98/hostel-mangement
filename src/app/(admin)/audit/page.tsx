@@ -52,7 +52,7 @@ export default function AuditPage() {
                 <TableRow key={a.id}>
                   <TableCell className="whitespace-nowrap text-xs">{a.at?.toDate().toLocaleString("en-IN") ?? "…"}</TableCell>
                   <TableCell><Pill>{a.action}</Pill></TableCell>
-                  <TableCell className="max-w-xl text-sm">
+                  <TableCell className="max-w-xl whitespace-normal text-sm">
                     {a.summary}
                     {a.details?.changes ? (
                       <div className="mt-1 text-xs text-muted-foreground">
