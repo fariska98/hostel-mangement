@@ -9,7 +9,8 @@ import { reloadAll } from "./store";
 // Order matters for restore: allocations must exist before beds that point at them.
 export const BACKUP_COLLECTIONS = [
   "settings", "counters", "floors", "rooms", "allocations", "beds", "residents",
-  "rentCharges", "payments", "depositTxns", "importBatches", "auditLogs",
+  "rentCharges", "payments", "depositTxns", "employees", "expenses",
+  "registrationLinks", "registrations", "importBatches", "auditLogs",
 ] as const;
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };

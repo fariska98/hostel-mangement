@@ -61,7 +61,7 @@ export function ResidentFields({ value, onChange, hideAdmission }: { value: Resi
         {!hideAdmission && (
           <Field label="Admission date"><Input type="date" value={value.admissionDate} onChange={set("admissionDate")} /></Field>
         )}
-        <Field label="Notes" className="sm:col-span-2"><Textarea rows={2} value={value.notes} onChange={set("notes")} /></Field>
+        <Field label="Notes" className="sm:col-span-2" hint="Shown in the rent ledger. For example, who pays the rent and the number to call."><Textarea rows={2} value={value.notes} onChange={set("notes")} /></Field>
       </fieldset>
     </div>
   );

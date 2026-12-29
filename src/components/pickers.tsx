@@ -6,6 +6,8 @@ import { useStore } from "@/lib/store";
 import type { Bed, Resident, Room } from "@/lib/types";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, BED_STYLES } from "./common";
+import { Choice } from "./stay-terms";
+import { DECK_LABEL, bedRates, deckSuffix, isDormRoom, roomRentLabel, roomTitle } from "@/lib/stays";
 import { formatINR } from "@/lib/money";
 import { naturalCompare } from "@/lib/utils-extra";
 
@@ -72,13 +74,21 @@ export function ResidentPicker({ value, onChange, filter, placeholder = "Search 
   );
 }
 
-/** Floor → room → bed chooser that only allows available, active beds. */
-export function BedPicker({ value, onChange, excludeBedId }: { value: string | null; onChange: (bed: Bed, room: Room) => void; excludeBedId?: string }) {
-  const { floors, rooms, beds } = useStore(["floors", "rooms", "beds"]);
-  const activeFloors = floors.filter((f) => f.active);
+/** Floor → room → bed chooser that only allows available, active beds. Rooms and dormitories are listed apart. */
+export function BedPicker({ value, onChange, excludeBedId, initialKind = "room" }: {
+  value: string | null; onChange: (bed: Bed, room: Room) => void; excludeBedId?: string; initialKind?: "room" | "dormitory";
+}) {
+  const store = useStore(["floors", "rooms", "beds"]);
+  const [kind, setKind] = useState(initialKind);
+  const hasDorms = store.rooms.some((r) => r.active && isDormRoom(r));
+  const rooms = store.rooms.filter((r) => isDormRoom(r) === (hasDorms && kind === "dormitory"));
+  const roomIds = new Set(rooms.map((r) => r.id));
+  const beds = store.beds.filter((b) => roomIds.has(b.roomId));
+  const activeFloors = store.floors.filter((f) => f.active);
   const [floorId, setFloorId] = useState<string>("");
   const [onlyFree, setOnlyFree] = useState(true);
-  const fId = floorId || activeFloors[0]?.id || "";
+  // Start on a floor that actually has a free bed of this kind.
+  const fId = floorId || (activeFloors.find((f) => beds.some((b) => b.floorId === f.id && b.active && b.status === "available")) ?? activeFloors[0])?.id || "";
   const roomList = rooms
     .filter((r) => r.active && r.floorId === fId)
     .map((r) => ({ room: r, beds: beds.filter((b) => b.roomId === r.id && b.active && b.id !== excludeBedId).sort((a, b) => naturalCompare(a.label, b.label)) }))
@@ -89,6 +99,7 @@ export function BedPicker({ value, onChange, excludeBedId }: { value: string | n
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
+        {hasDorms && <Choice label="Where" value={kind} onChange={(k) => { setKind(k); setFloorId(""); }} options={[["room", "Rooms"], ["dormitory", "Dormitory"]]} />}
         <NativeSelect value={fId} onChange={(e) => setFloorId(e.target.value)} className="w-auto">
           {activeFloors.map((f) => (
             <option key={f.id} value={f.id}>
@@ -105,10 +116,10 @@ export function BedPicker({ value, onChange, excludeBedId }: { value: string | n
         {roomList.map(({ room, beds: rb }) => (
           <div key={room.id} className="rounded-lg border p-2">
             <div className="mb-1.5 flex items-center justify-between text-xs">
-              <span className="font-medium">Room {room.number}</span>
+              <span className="font-medium">{roomTitle(room)}</span>
               <span className="text-muted-foreground">
                 {room.category}
-                {room.defaultRent !== null ? ` · ${formatINR(room.defaultRent)}` : ""}
+                {roomRentLabel(room) && ` · ${roomRentLabel(room)}`}
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -120,7 +131,7 @@ export function BedPicker({ value, onChange, excludeBedId }: { value: string | n
                     key={b.id}
                     disabled={!free}
                     onClick={() => onChange(b, room)}
-                    title={free ? `Select bed ${b.code}` : BED_STYLES[b.status].label}
+                    title={free ? `Select bed ${b.code}${deckSuffix(b)}` : BED_STYLES[b.status].label}
                     className={cn(
                       "min-w-12 rounded-md border px-2 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                       BED_STYLES[b.status].tile,
@@ -128,6 +139,11 @@ export function BedPicker({ value, onChange, excludeBedId }: { value: string | n
                     )}
                   >
                     {b.label}
+                    {b.deck && (
+                      <span className="block font-normal">
+                        {DECK_LABEL[b.deck]}{bedRates(room, b).monthly !== null && ` ${formatINR(bedRates(room, b).monthly)}`}
+                      </span>
+                    )}
                   </button>
                 );
               })}

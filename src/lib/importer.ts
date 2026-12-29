@@ -695,7 +695,7 @@ export async function runPaymentImport(
     const paid = sumPaise(list.map((x) => x.amount!));
     const ex = existing.get(k);
     const givenDue = list.map((x) => x.rentDue).filter((x): x is number => x !== null);
-    let due: number | null = ex?.amountDue ?? (givenDue.length ? Math.max(...givenDue) : (r.current?.monthlyRent ?? null));
+    let due: number | null = ex?.amountDue ?? (givenDue.length ? Math.max(...givenDue) : (r.current && !r.current.term ? r.current.monthlyRent : null));
     if (due === null) {
       due = paid;
       assumedDue++;

@@ -35,7 +35,7 @@ export default function SettingsPage() {
           e.preventDefault();
           setBusy(true);
           try {
-            if (!s.paymentModes.length || !s.residentTypes.length || !s.roomCategories.length) throw new Error("Lists cannot be empty.");
+            if (!s.paymentModes.length || !s.residentTypes.length || !s.roomCategories.length || !s.expenseCategories.length || !s.employeeRoles.length) throw new Error("Lists cannot be empty.");
             await saveSettings({ ...s, rentDueDay: Math.min(28, Math.max(1, Number(s.rentDueDay) || 1)) });
             toast.success("Settings saved");
           } catch (err) {
@@ -67,6 +67,8 @@ export default function SettingsPage() {
           <ListEditor label="Room categories" values={s.roomCategories} onChange={(v) => set("roomCategories", v)} />
           <ListEditor label="Resident types" values={s.residentTypes} onChange={(v) => set("residentTypes", v)} />
           <ListEditor label="Payment modes" values={s.paymentModes} onChange={(v) => set("paymentModes", v)} />
+          <ListEditor label="Expense categories" values={s.expenseCategories} onChange={(v) => set("expenseCategories", v)} />
+          <ListEditor label="Employee jobs" values={s.employeeRoles} onChange={(v) => set("employeeRoles", v)} />
           <ListEditor label="Identity document types" values={s.idTypes} onChange={(v) => set("idTypes", v)} />
         </section>
         <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy && <Spinner />} Save settings</Button></div>

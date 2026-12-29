@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Plus } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Resident, ResidentStatus } from "@/lib/types";
-import { formatINR, paiseToNumber } from "@/lib/money";
+import { paiseToNumber } from "@/lib/money";
+import { stayRateLabel } from "@/lib/stays";
 import { formatDate } from "@/lib/dates";
 import { exportTable } from "@/lib/export";
 import {
@@ -70,7 +71,8 @@ function ResidentsList() {
       { header: "Bed", value: (r) => r.current?.bedCode },
       { header: "Admission date", value: (r) => r.admissionDate },
       { header: "Vacated date", value: (r) => r.vacatedDate },
-      { header: "Monthly rent", value: (r) => (r.current ? paiseToNumber(r.current.monthlyRent) : null) },
+      { header: "Monthly rent", value: (r) => (r.current && !r.current.term ? paiseToNumber(r.current.monthlyRent) : null) },
+      { header: "Fixed-day stay", value: (r) => (r.current?.term ? stayRateLabel(r.current) : "") },
       { header: "Deposit balance", value: (r) => paiseToNumber(r.deposit.balance) },
       { header: "Notes", value: (r) => r.notes },
     ], filtered, f, "Residents");
@@ -156,7 +158,7 @@ function ResidentsList() {
                     <TableCell className="tabular-nums">{r.phone || "—"}</TableCell>
                     <TableCell className="hidden md:table-cell">{r.type}</TableCell>
                     <TableCell>{r.current ? <span>{r.current.bedCode} <span className="text-xs text-muted-foreground">{r.current.floorName}</span></span> : <span className="text-muted-foreground">—</span>}</TableCell>
-                    <TableCell className="hidden sm:table-cell text-right tabular-nums">{r.current ? formatINR(r.current.monthlyRent) : "—"}</TableCell>
+                    <TableCell className="hidden sm:table-cell text-right tabular-nums">{r.current ? stayRateLabel(r.current) : "—"}</TableCell>
                     <TableCell className="hidden lg:table-cell">{formatDate(r.admissionDate)}</TableCell>
                     <TableCell><ResidentStatusBadge status={r.status} /></TableCell>
                   </TableRow>

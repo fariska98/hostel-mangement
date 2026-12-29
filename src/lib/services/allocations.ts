@@ -2,17 +2,19 @@ import { collection, doc, getDocs, orderBy, query, runTransaction, serverTimesta
 import { db } from "../firebase";
 import { writeAudit, nowISO, currentUserEmail } from "../audit";
 import { refreshDocs, getState } from "../store";
-import type { Allocation, Bed, CurrentStay, Floor, Paise, Resident, Room } from "../types";
-import { isISODate, monthOf } from "../dates";
+import type { Allocation, Bed, CurrentStay, Floor, Paise, RentCharge, Resident, Room, StayTerm } from "../types";
+import { addDays, isISODate, monthOf } from "../dates";
+import { isDormRoom, termEndDate } from "../stays";
+import { billStay, chargeId } from "./rent";
 import { formatINR } from "../money";
 
-function stayFor(bed: Bed & { id: string }, allocationId: string, monthlyRent: Paise, startDate: string): CurrentStay {
+function stayFor(bed: Bed & { id: string }, allocationId: string, monthlyRent: Paise, startDate: string, term: StayTerm | null): CurrentStay {
   const { rooms, floors } = getState();
   const room = (rooms ?? []).find((r) => r.id === bed.roomId) as Room | undefined;
   const floor = (floors ?? []).find((f) => f.id === bed.floorId) as Floor | undefined;
   return {
     allocationId, bedId: bed.id, roomId: bed.roomId, floorId: bed.floorId, bedCode: bed.code,
-    roomNumber: room?.number ?? "", floorName: floor?.name ?? "", monthlyRent, startDate,
+    roomNumber: room?.number ?? "", floorName: floor?.name ?? "", monthlyRent, startDate, term,
   };
 }
 
@@ -20,15 +22,30 @@ function checkRent(monthlyRent: Paise) {
   if (!Number.isInteger(monthlyRent) || monthlyRent < 0) throw new Error("Enter a valid monthly rent.");
 }
 
-/** Admit a resident into an available bed. Fails if the bed is no longer available (BR-05). */
-export async function admitResident(p: { residentId: string; bedId: string; startDate: string; monthlyRent: Paise }) {
+function checkTerm(t: { days: number; amount: Paise }) {
+  if (!Number.isInteger(t.days) || t.days < 1 || t.days > 365) throw new Error("Number of days must be between 1 and 365.");
+  if (!Number.isInteger(t.amount) || t.amount < 0) throw new Error("Enter a valid amount for the stay.");
+}
+
+/** Admit a resident into an available bed. Fails if the bed is no longer available (BR-05).
+ *  With `term` the stay is for a fixed number of days and is billed once, to the month it starts in. */
+export async function admitResident(p: {
+  residentId: string; bedId: string; startDate: string; monthlyRent: Paise; term?: { days: number; amount: Paise } | null;
+}) {
   if (!isISODate(p.startDate)) throw new Error("Enter a valid admission date.");
   checkRent(p.monthlyRent);
+  if (p.term) checkTerm(p.term);
+  const term: StayTerm | null = p.term
+    ? { startDate: p.startDate, days: p.term.days, endDate: termEndDate(p.startDate, p.term.days), amount: p.term.amount }
+    : null;
+  const monthlyRent = term ? 0 : p.monthlyRent;
+  const month = monthOf(p.startDate);
   const allocRef = doc(collection(db, "allocations"));
   await runTransaction(db, async (tx) => {
     const bedRef = doc(db, "beds", p.bedId);
     const resRef = doc(db, "residents", p.residentId);
     const [bs, rs] = await Promise.all([tx.get(bedRef), tx.get(resRef)]);
+    const cs = term ? await tx.get(doc(db, "rentCharges", chargeId(p.residentId, month))) : null;
     if (!bs.exists()) throw new Error("Bed not found.");
     if (!rs.exists()) throw new Error("Resident not found.");
     const bed = { id: bs.id, ...(bs.data() as Omit<Bed, "id">) };
@@ -37,12 +54,12 @@ export async function admitResident(p: { residentId: string; bedId: string; star
       throw new Error(`Bed ${bed.code} is no longer available. Choose another bed.`);
     if (r.current) throw new Error(`${r.fullName} already has bed ${r.current.bedCode}. Use Transfer instead.`);
     if (r.status === "archived") throw new Error("Resident is archived. Restore the record before admitting.");
-    const stay = stayFor(bed, allocRef.id, p.monthlyRent, p.startDate);
+    const stay = stayFor(bed, allocRef.id, monthlyRent, p.startDate, term);
     const alloc: Omit<Allocation, "id"> = {
       residentId: p.residentId, residentName: r.fullName, residentCode: r.code,
       bedId: bed.id, roomId: bed.roomId, floorId: bed.floorId, bedCode: bed.code,
       roomNumber: stay.roomNumber, floorName: stay.floorName,
-      startDate: p.startDate, endDate: null, monthlyRent: p.monthlyRent, status: "active",
+      startDate: p.startDate, endDate: null, monthlyRent, term, status: "active",
       startReason: "admission", endReason: null, endNote: "", rentChanges: [],
       createdAt: serverTimestamp() as never,
     };
@@ -50,17 +67,24 @@ export async function admitResident(p: { residentId: string; bedId: string; star
     tx.update(bedRef, { status: "occupied", residentId: p.residentId, allocationId: allocRef.id });
     tx.update(resRef, {
       current: stay, status: "active", admissionDate: p.startDate, vacatedDate: null, vacateReason: "",
+      // A fixed-day stay already has its move-out date, so it also shows under "Leaving soon".
+      ...(term ? { expectedVacateDate: term.endDate } : {}),
       updatedAt: serverTimestamp(),
     });
+    if (term) {
+      billStay(tx, { ...r, id: rs.id }, stay, cs?.exists() ? (cs.data() as RentCharge) : null, month, term.amount,
+        `${term.days}-day stay from ${term.startDate} to ${term.endDate}`);
+    }
     writeAudit(tx, "allocation.admit", "resident", p.residentId,
-      `Admitted ${r.code} ${r.fullName} to bed ${bed.code} from ${p.startDate} at ${formatINR(p.monthlyRent)}/month`,
+      `Admitted ${r.code} ${r.fullName} to bed ${bed.code} from ${p.startDate} ${term ? `for ${term.days} days (until ${term.endDate}) at ${formatINR(term.amount)}` : `at ${formatINR(monthlyRent)}/month`}`,
       { allocationId: allocRef.id, bedId: bed.id });
   });
   await Promise.all([refreshDocs("beds", [p.bedId]), refreshDocs("residents", [p.residentId])]);
   return allocRef.id;
 }
 
-/** Move a resident to another bed: closes the current allocation and opens a new one. */
+/** Move a resident to another bed: closes the current allocation and opens a new one.
+ *  A fixed-day stay keeps its dates and price in another dormitory bed; in a room it becomes monthly. */
 export async function transferResident(p: { residentId: string; newBedId: string; effectiveDate: string; monthlyRent: Paise; note: string }) {
   if (!isISODate(p.effectiveDate)) throw new Error("Enter a valid transfer date.");
   checkRent(p.monthlyRent);
@@ -87,21 +111,23 @@ export async function transferResident(p: { residentId: string; newBedId: string
 
     tx.update(oldAllocRef, { endDate: p.effectiveDate, status: "closed", endReason: "transfer", endNote: p.note.trim() });
     tx.update(oldBedRef, { status: "available", residentId: null, allocationId: null });
-    const stay = stayFor(newBed, allocRef.id, p.monthlyRent, p.effectiveDate);
+    const term = r.current.term && isDormRoom((getState().rooms ?? []).find((x) => x.id === newBed.roomId)) ? r.current.term : null;
+    const monthlyRent = term ? 0 : p.monthlyRent;
+    const stay = stayFor(newBed, allocRef.id, monthlyRent, p.effectiveDate, term);
     const alloc: Omit<Allocation, "id"> = {
       residentId: p.residentId, residentName: r.fullName, residentCode: r.code,
       bedId: newBed.id, roomId: newBed.roomId, floorId: newBed.floorId, bedCode: newBed.code,
       roomNumber: stay.roomNumber, floorName: stay.floorName,
-      startDate: p.effectiveDate, endDate: null, monthlyRent: p.monthlyRent, status: "active",
+      startDate: p.effectiveDate, endDate: null, monthlyRent, term, status: "active",
       startReason: "transfer", endReason: null, endNote: "", rentChanges: [],
       createdAt: serverTimestamp() as never,
     };
     tx.set(allocRef, alloc);
     tx.update(newBedRef, { status: "occupied", residentId: p.residentId, allocationId: allocRef.id });
-    tx.update(resRef, { current: stay, updatedAt: serverTimestamp() });
+    tx.update(resRef, { current: stay, ...(r.current.term && !term ? { expectedVacateDate: null } : {}), updatedAt: serverTimestamp() });
     writeAudit(tx, "allocation.transfer", "resident", p.residentId,
       `Transferred ${r.code} ${r.fullName} from ${r.current.bedCode} to ${newBed.code} on ${p.effectiveDate}` +
-      (p.monthlyRent !== r.current.monthlyRent ? `; rent ${formatINR(r.current.monthlyRent)} → ${formatINR(p.monthlyRent)}` : ""),
+      (monthlyRent !== r.current.monthlyRent ? `; rent ${formatINR(r.current.monthlyRent)} → ${formatINR(monthlyRent)}` : ""),
       { fromAllocation: r.current.allocationId, toAllocation: allocRef.id });
   });
   await Promise.all([refreshDocs("beds", [oldBedId, p.newBedId]), refreshDocs("residents", [p.residentId])]);
@@ -134,6 +160,32 @@ export async function vacateResident(p: { residentId: string; date: string; reas
   await Promise.all([refreshDocs("beds", [bedId]), refreshDocs("residents", [p.residentId])]);
 }
 
+/** Add days to a fixed-day stay. The extra amount is billed to the month in which the extra days begin. */
+export async function extendStay(p: { residentId: string; days: number; amount: Paise }) {
+  checkTerm(p);
+  let endDate = "";
+  await runTransaction(db, async (tx) => {
+    const resRef = doc(db, "residents", p.residentId);
+    const rs = await tx.get(resRef);
+    if (!rs.exists()) throw new Error("Resident not found.");
+    const r = { ...(rs.data() as Resident), id: rs.id };
+    const old = r.current?.term;
+    if (!r.current || !old) throw new Error("This resident is not on a fixed-day stay.");
+    const month = monthOf(addDays(old.endDate, 1));
+    const cs = await tx.get(doc(db, "rentCharges", chargeId(r.id, month)));
+    endDate = addDays(old.endDate, p.days);
+    const term: StayTerm = { ...old, days: old.days + p.days, endDate, amount: old.amount + p.amount };
+    const stay = { ...r.current, term };
+    tx.update(doc(db, "allocations", r.current.allocationId), { term });
+    tx.update(resRef, { current: stay, expectedVacateDate: endDate, updatedAt: serverTimestamp() });
+    billStay(tx, r, stay, cs.exists() ? (cs.data() as RentCharge) : null, month, p.amount, `Stay extended by ${p.days} days to ${endDate}`);
+    writeAudit(tx, "allocation.extend", "resident", r.id,
+      `Extended ${r.code} ${r.fullName} by ${p.days} days: ${old.endDate} → ${endDate}, ${formatINR(p.amount)}`);
+  });
+  await refreshDocs("residents", [p.residentId]);
+  return endDate;
+}
+
 /** Change monthly rent for future billing periods (ledgers not yet generated). */
 export async function changeRent(p: { residentId: string; newRent: Paise; effectiveMonth: string }) {
   checkRent(p.newRent);
@@ -142,6 +194,7 @@ export async function changeRent(p: { residentId: string; newRent: Paise; effect
     const rs = await tx.get(resRef);
     const r = rs.data() as Resident;
     if (!r.current) throw new Error("Resident has no active stay.");
+    if (r.current.term) throw new Error("This is a fixed-day stay. Extend it instead of changing a monthly rent.");
     const allocRef = doc(db, "allocations", r.current.allocationId);
     const as = await tx.get(allocRef);
     const a = as.data() as Allocation;

@@ -15,6 +15,8 @@ export interface HostelSettings {
   residentTypes: string[];
   paymentModes: string[];
   idTypes: string[];
+  expenseCategories: string[];
+  employeeRoles: string[];
   rentDueDay: number; // day of month after which unpaid rent is "overdue"
 }
 
@@ -32,10 +34,16 @@ export interface Room {
   number: string;
   category: string;
   capacity: number;
-  defaultRent: Paise | null;
+  defaultRent: Paise | null; // every bed, or the bottom beds when upperRent is set
+  upperRent?: Paise | null; // top beds of double-deckers
+  dayRent?: Paise | null; // dormitory price per day; upperDayRent for top beds
+  upperDayRent?: Paise | null;
   active: boolean;
   notes: string;
 }
+
+/** Position in a double-decker; null or missing for an ordinary bed. */
+export type BedDeck = "lower" | "upper";
 
 export type BedStatus = "available" | "occupied" | "maintenance";
 
@@ -45,6 +53,7 @@ export interface Bed {
   roomId: string;
   label: string; // A, B, C ...
   code: string; // unique human id e.g. "101-A"
+  deck?: BedDeck | null;
   status: BedStatus;
   active: boolean;
   residentId: string | null;
@@ -52,6 +61,14 @@ export interface Bed {
 }
 
 export type ResidentStatus = "active" | "vacated" | "archived";
+
+/** A stay taken for a fixed number of days (dormitory), billed once instead of monthly. */
+export interface StayTerm {
+  startDate: string;
+  days: number; // grows when the stay is extended
+  endDate: string; // last day of the stay, inclusive
+  amount: Paise; // total for the whole stay, including extensions
+}
 
 export interface CurrentStay {
   allocationId: string;
@@ -61,8 +78,9 @@ export interface CurrentStay {
   bedCode: string;
   roomNumber: string;
   floorName: string;
-  monthlyRent: Paise;
+  monthlyRent: Paise; // 0 for a fixed-day stay
   startDate: string;
+  term?: StayTerm | null;
 }
 
 export interface DepositSummary {
@@ -141,6 +159,7 @@ export interface Allocation {
   startDate: string;
   endDate: string | null;
   monthlyRent: Paise;
+  term?: StayTerm | null;
   status: "active" | "closed";
   startReason: AllocationStartReason;
   endReason: AllocationEndReason | null;
@@ -173,7 +192,7 @@ export interface RentCharge {
   floorId: string;
   notes: string;
   adjustments: ChargeAdjustment[];
-  source: "ledger" | "payment" | "import";
+  source: "ledger" | "payment" | "import" | "stay";
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -240,6 +259,76 @@ export interface AuditLog {
   details: Record<string, unknown> | null;
   by: string;
   at: Timestamp;
+}
+
+// ───────────────────────────── Self-registration ─────────────────────────────
+
+/** The document ID is the secret part of the shared link; anyone who has it may read this and send a form. */
+export interface RegistrationLink {
+  id: string;
+  active: boolean;
+  hostelName: string;
+  residentTypes: string[];
+  idTypes: string[];
+  createdAt?: Timestamp;
+}
+
+export interface Registration {
+  id: string;
+  token: string;
+  fullName: string;
+  phone: string;
+  altPhone: string;
+  type: string;
+  occupation: string;
+  address: string;
+  emergencyName: string;
+  emergencyPhone: string;
+  emergencyRelation: string;
+  idType: string;
+  idNumber: string;
+  stay: "room" | "dormitory";
+  days: number | null; // null = monthly
+  joinDate: string;
+  notes: string;
+  status: "new" | "accepted";
+  residentId: string | null;
+  handledAt: string | null;
+  createdAt?: Timestamp;
+}
+
+// ───────────────────────────── Employees & expenses ─────────────────────────────
+
+export interface Employee {
+  id: string;
+  name: string;
+  role: string;
+  phone: string;
+  joinDate: string;
+  leftDate: string | null;
+  /** Oldest first. The salary of a month is the last entry effective on or before it. */
+  salaries: { effectiveMonth: string; amount: Paise }[];
+  notes: string;
+  createdAt?: Timestamp;
+}
+
+export interface Expense {
+  id: string;
+  kind: "general" | "salary";
+  category: string;
+  description: string;
+  amount: Paise;
+  date: string;
+  mode: string;
+  paidTo: string;
+  reference: string;
+  employeeId: string | null;
+  employeeName: string;
+  salaryMonth: string | null; // the month a salary payment is for
+  status: "valid" | "void";
+  voidReason: string;
+  voidedAt: string | null;
+  createdAt?: Timestamp;
 }
 
 export interface ImportBatch {

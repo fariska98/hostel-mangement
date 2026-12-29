@@ -6,16 +6,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ArrowRight } from "lucide-react";
+import { AlarmClock, ArrowRight } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { chargesForMonth, generateLedger, outstandingTotal, unpaidCharges } from "@/lib/services/rent";
-import type { Bed, RentCharge } from "@/lib/types";
+import { newRegistrations } from "@/lib/services/registrations";
+import { daysLeft, daysLeftLabel, isBilledMonthly, isDormRoom, isEnding, roomTitle } from "@/lib/stays";
+import type { Bed, RentCharge, Resident } from "@/lib/types";
 import { addDays, currentMonth, daysBetween, formatDate, monthLabel, todayISO } from "@/lib/dates";
 import { formatINR, sumPaise } from "@/lib/money";
 import { errMsg, naturalCompare } from "@/lib/utils-extra";
 import { Avatar, BED_STYLES, LinkButton, LoadingBlock, PageHeader, Spinner } from "@/components/common";
 import { Button } from "@/components/ui/button";
-import { PaymentDialog } from "@/components/dialogs";
+import { ExtendStayDialog, PaymentDialog, VacateDialog } from "@/components/dialogs";
+import { NoteButton, NoteDialog } from "@/components/notes";
+import { RegistrationLinkBox } from "@/components/registration-link";
 import { cn } from "@/lib/utils";
 
 function Card({ title, aside, children, className, tinted }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string; tinted?: boolean }) {
@@ -47,6 +51,12 @@ export default function DashboardPage() {
   const [failed, setFailed] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [pay, setPay] = useState<{ residentId: string; month: string } | null>(null);
+  const [newForms, setNewForms] = useState<number | null>(null);
+  const [stay, setStay] = useState<{ kind: "extend" | "vacate"; resident: Resident } | null>(null);
+  const [note, setNote] = useState<Resident | null>(null);
+  useEffect(() => {
+    newRegistrations().then((r) => setNewForms(r.length)).catch(() => setNewForms(null));
+  }, []);
 
   const load = useCallback(async () => {
     // Load each figure on its own, so one slow or failing query never leaves the whole page spinning.
@@ -76,10 +86,13 @@ export default function DashboardPage() {
   const toCollect = expected - collected;
   const earlier = outstanding !== null && charges ? Math.max(0, outstanding - toCollect) : null;
   const billedIds = new Set((charges ?? []).map((c) => c.residentId));
-  const unbilled = staying.filter((r) => !billedIds.has(r.id));
+  const unbilled = staying.filter((r) => isBilledMonthly(r) && !billedIds.has(r.id));
   const pct = expected ? Math.round((collected / expected) * 100) : 0;
 
   const today = todayISO();
+  // Fixed-day stays from the day before their last day until they are extended or vacated.
+  const ending = staying.filter((r) => isEnding(r, today)).sort((a, b) => a.current!.term!.endDate.localeCompare(b.current!.term!.endDate));
+  const resById = new Map(residents.map((r) => [r.id, r]));
   const moveOuts = active
     .filter((r) => r.expectedVacateDate && r.expectedVacateDate <= addDays(today, 30))
     .sort((a, b) => a.expectedVacateDate!.localeCompare(b.expectedVacateDate!));
@@ -104,10 +117,10 @@ export default function DashboardPage() {
   }, [unpaid]);
 
   const freeByRoom = useMemo(() => {
-    const out: { room: string; floor: string; labels: string[]; category: string }[] = [];
+    const out: { id: string; room: string; floor: string; labels: string[]; category: string }[] = [];
     for (const r of rooms.filter((r) => r.active).sort((a, b) => naturalCompare(a.number, b.number))) {
       const free = beds.filter((b) => b.roomId === r.id && b.active && b.status === "available");
-      if (free.length) out.push({ room: r.number, floor: floors.find((f) => f.id === r.floorId)?.name ?? "", labels: free.map((b) => b.label).sort(), category: r.category });
+      if (free.length) out.push({ id: r.id, room: roomTitle(r), floor: floors.find((f) => f.id === r.floorId)?.name ?? "", labels: free.map((b) => b.label).sort(), category: r.category });
     }
     return out;
   }, [rooms, beds, floors]);
@@ -120,7 +133,10 @@ export default function DashboardPage() {
       .map((f) => {
         const fRooms = rooms.filter((r) => r.floorId === f.id && r.active).sort((a, b) => naturalCompare(a.number, b.number));
         const groups = fRooms.map((r) => ({
+          id: r.id,
           room: r.number,
+          title: roomTitle(r),
+          href: isDormRoom(r) ? "/dormitory/" : "/rooms/",
           beds: beds.filter((b) => b.roomId === r.id && b.active).sort((a, b) => naturalCompare(a.label, b.label)),
         }));
         const all = groups.flatMap((g) => g.beds);
@@ -178,6 +194,35 @@ export default function DashboardPage() {
           <span>{failed}</span>
           <Button variant="outline" onClick={load}>Try again</Button>
         </div>
+      )}
+
+      {ending.length > 0 && (
+        <section role="alert" className="mb-6 rounded-lg border border-[#fcd98a] bg-warning-soft">
+          <h2 className="flex items-center gap-2 px-5 pt-4 pb-3 text-lg font-semibold text-warning-ink">
+            <AlarmClock className="size-5" /> {ending.length === 1 ? "1 stay is ending" : `${ending.length} stays are ending`}
+          </h2>
+          <ul className="pb-2">
+            {ending.map((r) => {
+              const { term, bedCode } = r.current!;
+              return (
+                <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#fcd98a] px-5 py-2.5">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <Link href={`/residents/view/?id=${r.id}`} className="font-medium hover:text-brand">{r.fullName}</Link>
+                    <div className="text-[13px] text-warning-ink">Bed {bedCode} · {term!.days} days · {r.phone}</div>
+                  </div>
+                  <div className="text-sm">
+                    <div className={cn("font-semibold", daysLeft(term!.endDate, today) < 0 ? "text-negative" : "text-warning-ink")}>{daysLeftLabel(term!.endDate, today)}</div>
+                    <div className="text-[13px] text-warning-ink">{formatDate(term!.endDate)}</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={() => setStay({ kind: "extend", resident: r })}>Extend</Button>
+                    <Button variant="outline" size="sm" onClick={() => setStay({ kind: "vacate", resident: r })}>Vacate</Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -240,7 +285,10 @@ export default function DashboardPage() {
                   <li key={id} className="flex items-center gap-3 border-t border-[#f2ecef] px-5 py-2.5">
                     <Avatar name={d.name} seed={id} size={36} />
                     <div className="min-w-0 flex-1">
-                      <Link href={`/residents/view/?id=${id}`} className="block truncate font-medium hover:text-brand">{d.name}</Link>
+                      <div className="flex items-center gap-1.5">
+                        <Link href={`/residents/view/?id=${id}`} className="truncate font-medium hover:text-brand">{d.name}</Link>
+                        <NoteButton resident={resById.get(id)} onOpen={setNote} />
+                      </div>
                       <div className="truncate text-[13px] text-muted-foreground">
                         {d.bed || "No bed"} · {d.months.length === 1 ? monthLabel(d.oldest) : `${d.months.length} months since ${monthLabel(d.oldest)}`}
                       </div>
@@ -280,8 +328,8 @@ export default function DashboardPage() {
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-3">
                     {f.groups.map((g) => (
-                      <Link key={g.room} href="/rooms/" className="group grid justify-items-start gap-1" title={`Room ${g.room}`}>
-                        <div className="flex gap-[3px]">
+                      <Link key={g.id} href={g.href} className="group grid justify-items-start gap-1" title={g.title}>
+                        <div className="flex flex-wrap gap-[3px]">
                           {g.beds.map((b: Bed) => (
                             <span
                               key={b.id}
@@ -303,13 +351,20 @@ export default function DashboardPage() {
 
         {/* Rail: what changes in the building. */}
         <div className="grid min-w-0 grid-cols-1 gap-6">
+          <Card title="Registration link" aside={<MoreLink href="/registrations/">{newForms ? `${newForms} new form${newForms === 1 ? "" : "s"}` : "All forms"}</MoreLink>}>
+            <div className="px-5 pb-5">
+              <p className="mb-3 text-sm text-muted-foreground">Share this link with new residents. The details they fill in come straight to you.</p>
+              <RegistrationLinkBox />
+            </div>
+          </Card>
+
           <Card title="Free beds" aside={<span className="text-sm text-muted-foreground tabular-nums">{available} free</span>}>
             {freeByRoom.length === 0 ? <p className="px-5 pb-5 text-[15px] text-muted-foreground">Every bed is taken.</p> : (
               <ul className="pb-2">
                 {freeByRoom.slice(0, 5).map((x) => (
-                  <li key={x.room} className="flex items-center justify-between gap-3 border-t border-[#f2ecef] px-5 py-2.5">
+                  <li key={x.id} className="flex items-center justify-between gap-3 border-t border-[#f2ecef] px-5 py-2.5">
                     <div className="min-w-0">
-                      <div className="font-medium">Room {x.room}</div>
+                      <div className="font-medium">{x.room}</div>
                       <div className="truncate text-[13px] text-muted-foreground">{x.floor} · {x.category}</div>
                     </div>
                     <span className="flex flex-wrap justify-end gap-1">
@@ -369,6 +424,9 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {stay?.kind === "extend" && <ExtendStayDialog open resident={stay.resident} onOpenChange={(o) => !o && setStay(null)} onDone={load} />}
+      {stay?.kind === "vacate" && <VacateDialog open resident={stay.resident} onOpenChange={(o) => !o && setStay(null)} onDone={load} />}
+      <NoteDialog resident={note} onClose={() => setNote(null)} />
       <PaymentDialog
         open={!!pay}
         onOpenChange={(o) => !o && setPay(null)}

@@ -9,19 +9,21 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, MoneyInput, NativeSelect, Spinner } from "./common";
 import { BedPicker, ResidentPicker } from "./pickers";
-import { useStore } from "@/lib/store";
+import { StayTermsFields, DayPresets, daysPrice, emptyTerms, parseTerms, withBedRent } from "./stay-terms";
+import { getState, useStore } from "@/lib/store";
 import type { Bed, DepositTxnType, Payment, RentCharge, Resident, Room } from "@/lib/types";
 import { formatINR, paiseToRupeesString, toPaise } from "@/lib/money";
-import { addMonths, currentMonth, monthLabel, todayISO } from "@/lib/dates";
+import { addDays, addMonths, currentMonth, formatDate, monthLabel, monthOf, todayISO } from "@/lib/dates";
+import { bedRates, daysLeftLabel, deckSuffix, isDormRoom, stayPeriodLabel } from "@/lib/stays";
 import { errMsg } from "@/lib/utils-extra";
-import { admitResident, changeRent, setExpectedVacate, transferResident, vacateResident } from "@/lib/services/allocations";
+import { admitResident, changeRent, extendStay, setExpectedVacate, transferResident, vacateResident } from "@/lib/services/allocations";
 import {
   adjustCharge, chargesForResident, editPayment, getCharge, recordDepositTxn, recordPayment,
 } from "@/lib/services/rent";
 
 type Base = { open: boolean; onOpenChange: (o: boolean) => void; onDone?: () => void };
 
-function Shell({ open, onOpenChange, title, description, busy, onSubmit, submitLabel, children, wide, submitDisabled }: {
+export function Shell({ open, onOpenChange, title, description, busy, onSubmit, submitLabel, children, wide, submitDisabled }: {
   open: boolean; onOpenChange: (o: boolean) => void; title: string; description?: React.ReactNode; busy: boolean;
   onSubmit: () => void; submitLabel: string; children: React.ReactNode; wide?: boolean; submitDisabled?: boolean;
 }) {
@@ -54,7 +56,7 @@ function Shell({ open, onOpenChange, title, description, busy, onSubmit, submitL
   );
 }
 
-function useBusy() {
+export function useBusy() {
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -73,25 +75,23 @@ function useBusy() {
 export function AdmitDialog({ resident, open, onOpenChange, onDone }: Base & { resident: Resident }) {
   const [bed, setBed] = useState<{ bed: Bed; room: Room } | null>(null);
   const [date, setDate] = useState(todayISO());
-  const [rent, setRent] = useState("");
+  const [terms, setTerms] = useState(emptyTerms());
   const { busy, run } = useBusy();
   useEffect(() => {
     if (open) {
       setBed(null);
       setDate(resident.admissionDate && resident.status !== "vacated" ? resident.admissionDate : todayISO());
-      setRent("");
+      setTerms(emptyTerms());
     }
   }, [open, resident]);
   return (
     <Shell
       wide open={open} onOpenChange={onOpenChange} busy={busy} submitLabel="Confirm admission" submitDisabled={!bed}
-      title={`Admit ${resident.fullName}`} description="Select an available bed, then confirm the admission date and agreed monthly rent."
+      title={`Admit ${resident.fullName}`} description="Select an available bed, then confirm the admission date and the agreed rent."
       onSubmit={() =>
         run(async () => {
-          const r = toPaise(rent);
           if (!bed) throw new Error("Select a bed.");
-          if (r === null) throw new Error("Enter the agreed monthly rent.");
-          await admitResident({ residentId: resident.id, bedId: bed.bed.id, startDate: date, monthlyRent: r });
+          await admitResident({ residentId: resident.id, bedId: bed.bed.id, startDate: date, ...parseTerms(terms, isDormRoom(bed.room)) });
           toast.success(`${resident.fullName} admitted to bed ${bed.bed.code}`);
           onOpenChange(false);
           onDone?.();
@@ -102,20 +102,19 @@ export function AdmitDialog({ resident, open, onOpenChange, onDone }: Base & { r
         value={bed?.bed.id ?? null}
         onChange={(b, room) => {
           setBed({ bed: b, room });
-          if (!rent && room.defaultRent !== null) setRent(paiseToRupeesString(room.defaultRent));
+          setTerms((t) => withBedRent(t, room, b));
         }}
       />
       <div className="rounded-lg bg-muted/60 px-3 py-2 text-sm">
-        Selected bed: <b>{bed ? `${bed.bed.code} (${bed.room.category})` : "none"}</b>
+        Selected bed: <b>{bed ? `${bed.bed.code}${deckSuffix(bed.bed)} (${bed.room.category})` : "none"}</b>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Admission date" required>
           <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
         </Field>
-        <Field label="Monthly rent" required hint="Fixed calendar-month rent – no pro-rata">
-          <MoneyInput value={rent} onChange={setRent} required />
-        </Field>
+        {!isDormRoom(bed?.room) && <StayTermsFields value={terms} onChange={setTerms} dorm={false} startDate={date} />}
       </div>
+      {isDormRoom(bed?.room) && <StayTermsFields value={terms} onChange={setTerms} dorm startDate={date} />}
     </Shell>
   );
 }
@@ -131,11 +130,16 @@ export function TransferDialog({ resident, open, onOpenChange, onDone }: Base & 
     if (open) {
       setBed(null);
       setDate(todayISO());
-      setRent(resident.current ? paiseToRupeesString(resident.current.monthlyRent) : "");
+      setRent(resident.current && !resident.current.term ? paiseToRupeesString(resident.current.monthlyRent) : "");
       setNote("");
     }
   }, [open, resident]);
   if (!resident.current) return null;
+  const { term } = resident.current;
+  // A fixed-day stay moves to another dormitory bed as it is; moving into a room makes it monthly.
+  const keepsTerm = !!term && (!bed || isDormRoom(bed.room));
+  // Offered rather than filled in, because this resident may have an agreed rent of their own.
+  const usual = bed ? bedRates(bed.room, bed.bed).monthly : null;
   return (
     <Shell
       wide open={open} onOpenChange={onOpenChange} busy={busy} submitLabel="Confirm transfer" submitDisabled={!bed}
@@ -143,7 +147,7 @@ export function TransferDialog({ resident, open, onOpenChange, onDone }: Base & 
       description={<>Currently in bed <b>{resident.current.bedCode}</b> since {resident.current.startDate}. The current allocation will be closed and a new one opened.</>}
       onSubmit={() =>
         run(async () => {
-          const r = toPaise(rent);
+          const r = keepsTerm ? 0 : toPaise(rent);
           if (!bed) throw new Error("Select the new bed.");
           if (r === null) throw new Error("Enter the monthly rent for the new bed.");
           await transferResident({ residentId: resident.id, newBedId: bed.bed.id, effectiveDate: date, monthlyRent: r, note });
@@ -153,21 +157,85 @@ export function TransferDialog({ resident, open, onOpenChange, onDone }: Base & 
         })
       }
     >
-      <BedPicker value={bed?.bed.id ?? null} onChange={(b, room) => setBed({ bed: b, room })} excludeBedId={resident.current.bedId} />
+      <BedPicker
+        value={bed?.bed.id ?? null} onChange={(b, room) => setBed({ bed: b, room })} excludeBedId={resident.current.bedId}
+        initialKind={isDormRoom(getState().rooms?.find((x) => x.id === resident.current!.roomId)) ? "dormitory" : "room"}
+      />
       <div className="rounded-lg bg-muted/60 px-3 py-2 text-sm">
-        New bed: <b>{bed ? `${bed.bed.code} (${bed.room.category})` : "none"}</b>
+        New bed: <b>{bed ? `${bed.bed.code}${deckSuffix(bed.bed)} (${bed.room.category})` : "none"}</b>
+        {usual !== null && !keepsTerm && (
+          <span className="text-muted-foreground">
+            {" "}· usual rent {formatINR(usual)}{" "}
+            {toPaise(rent) !== usual && <button type="button" className="font-medium text-brand underline-offset-2 hover:underline" onClick={() => setRent(paiseToRupeesString(usual))}>Use this rent</button>}
+          </span>
+        )}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Effective date" required>
           <Input type="date" value={date} min={resident.current.startDate} onChange={(e) => setDate(e.target.value)} required />
         </Field>
-        <Field label="Monthly rent from now" required hint="Applies to rent ledgers generated after this">
-          <MoneyInput value={rent} onChange={setRent} required />
-        </Field>
+        {keepsTerm ? (
+          <p className="self-center text-sm text-muted-foreground">The {term!.days}-day stay ({stayPeriodLabel(resident.current)}) and its price stay the same.</p>
+        ) : (
+          <Field label="Monthly rent from now" required hint={term ? "The fixed-day stay ends and monthly rent begins" : "Applies to rent ledgers generated after this"}>
+            <MoneyInput value={rent} onChange={setRent} required />
+          </Field>
+        )}
       </div>
       <Field label="Note (optional)">
         <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. requested quieter room" />
       </Field>
+    </Shell>
+  );
+}
+
+// ───────────────────────── Extend a fixed-day stay ─────────────────────────
+export function ExtendStayDialog({ resident, open, onOpenChange, onDone }: Base & { resident: Resident }) {
+  const [days, setDays] = useState("7");
+  const [amount, setAmount] = useState("");
+  const { busy, run } = useBusy();
+  const { rooms, beds } = useStore(["rooms", "beds"]);
+  const room = rooms.find((x) => x.id === resident.current?.roomId);
+  const bed = beds.find((x) => x.id === resident.current?.bedId);
+  const rate = room && bed ? bedRates(room, bed).daily : null;
+  const changeDays = (d: string) => {
+    if (amount === daysPrice(days, rate)) setAmount(daysPrice(d, rate));
+    setDays(d);
+  };
+  useEffect(() => {
+    if (open) {
+      setDays("7");
+      setAmount(daysPrice("7", rate));
+    }
+  }, [open, resident.id, rate]);
+  const term = resident.current?.term;
+  if (!term) return null;
+  const n = Number(days);
+  const ok = Number.isInteger(n) && n >= 1 && n <= 365;
+  return (
+    <Shell
+      open={open} onOpenChange={onOpenChange} busy={busy} submitLabel="Extend stay" title={`Extend ${resident.fullName}'s stay`}
+      description={<>Bed <b>{resident.current!.bedCode}</b> · last day {formatDate(term.endDate)} ({daysLeftLabel(term.endDate).toLowerCase()})</>}
+      onSubmit={() =>
+        run(async () => {
+          const a = toPaise(amount);
+          if (a === null) throw new Error("Enter the amount for the extra days.");
+          const end = await extendStay({ residentId: resident.id, days: n, amount: a });
+          toast.success(`Stay extended to ${formatDate(end)}`);
+          onOpenChange(false);
+          onDone?.();
+        })
+      }
+    >
+      <DayPresets value={days} onChange={changeDays} />
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Extra days" required hint={ok ? `New last day ${formatDate(addDays(term.endDate, n))}` : undefined}>
+          <Input type="number" min={1} max={365} value={days} onChange={(e) => changeDays(e.target.value)} required />
+        </Field>
+        <Field label="Amount for the extra days" required hint={`Billed to ${monthLabel(monthOf(addDays(term.endDate, 1)))}`}>
+          <MoneyInput value={amount} onChange={setAmount} required autoFocus />
+        </Field>
+      </div>
     </Shell>
   );
 }
@@ -180,7 +248,7 @@ export function VacateDialog({ resident, open, onOpenChange, onDone }: Base & { 
   const { busy, run } = useBusy();
   useEffect(() => {
     if (!open) return;
-    setDate(resident.expectedVacateDate ?? todayISO());
+    setDate(resident.current?.term ? todayISO() : (resident.expectedVacateDate ?? todayISO()));
     setReason("");
     setDues(null);
     chargesForResident(resident.id)
@@ -294,6 +362,9 @@ export function NoticeDialog({ resident, open, onOpenChange, onDone }: Base & { 
 }
 
 // ───────────────────────── Payment ─────────────────────────
+/** A fixed-day stay is billed to the month it started in, so that is the month to offer first. */
+const defaultPayMonth = (r: Resident | null | undefined) => (r?.current?.term ? monthOf(r.current.term.startDate) : currentMonth());
+
 export function PaymentDialog({ open, onOpenChange, onDone, residentId, month }: Base & { residentId?: string | null; month?: string | null }) {
   const { settings, residents } = useStore(["settings", "residents"]);
   const [rid, setRid] = useState<string | null>(residentId ?? null);
@@ -311,7 +382,7 @@ export function PaymentDialog({ open, onOpenChange, onDone, residentId, month }:
   useEffect(() => {
     if (open) {
       setRid(residentId ?? null);
-      setM(month ?? currentMonth());
+      setM(month ?? defaultPayMonth(getState().residents?.find((r) => r.id === residentId)));
       setAmount("");
       setDate(todayISO());
       setMode(settings.paymentModes[0] ?? "Cash");
@@ -327,7 +398,8 @@ export function PaymentDialog({ open, onOpenChange, onDone, residentId, month }:
     getCharge(rid, m).then((c) => {
       if (!live) return;
       setCharge(c);
-      const bal = c ? c.amountDue - c.amountPaid : (residents.find((r) => r.id === rid)?.current?.monthlyRent ?? null);
+      const cur = residents.find((r) => r.id === rid)?.current;
+      const bal = c ? c.amountDue - c.amountPaid : cur && !cur.term ? cur.monthlyRent : null;
       setAmount(bal && bal > 0 ? paiseToRupeesString(bal) : "");
       setDue(c ? "" : bal !== null && bal !== undefined ? paiseToRupeesString(bal) : "");
     }).catch((e) => toast.error(errMsg(e)));
@@ -357,7 +429,7 @@ export function PaymentDialog({ open, onOpenChange, onDone, residentId, month }:
       }
     >
       <Field label="Resident" required>
-        <ResidentPicker value={rid} onChange={(r) => setRid(r?.id ?? null)} autoFocus={!residentId} />
+        <ResidentPicker value={rid} onChange={(r) => { setRid(r?.id ?? null); if (r?.current?.term) setM(defaultPayMonth(r)); }} autoFocus={!residentId} />
       </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Rent month" required>

@@ -2,7 +2,7 @@ import { collection, doc, runTransaction, serverTimestamp, setDoc, writeBatch, g
 import { db } from "../firebase";
 import { writeAudit } from "../audit";
 import { refreshDocs, getState, setSettingsLocal } from "../store";
-import type { Bed, BedStatus, Floor, HostelSettings, Paise, Room } from "../types";
+import type { Bed, BedDeck, BedStatus, Floor, HostelSettings, Paise, Room } from "../types";
 import { bedLabelFor } from "../utils-extra";
 
 export async function saveSettings(s: HostelSettings) {
@@ -43,6 +43,27 @@ export async function setFloorActive(floor: Floor, active: boolean) {
   void rooms;
 }
 
+const byLabel = (x: Bed, y: Bed) => x.label.localeCompare(y.label, undefined, { numeric: true });
+
+/** Which beds a capacity change keeps, retires, brings back or creates. Also used to preview the labels while editing. */
+export function planBeds(roomBeds: Bed[], capacity: number) {
+  const active = roomBeds.filter((b) => b.active).sort(byLabel);
+  const diff = capacity - active.length;
+  // Retire free beds, highest label first; bring retired beds back before inventing new labels.
+  const free = active.filter((b) => b.status !== "occupied").reverse();
+  const retire = diff < 0 ? free.slice(0, -diff) : [];
+  const revive = diff > 0 ? roomBeds.filter((b) => !b.active).sort(byLabel).slice(0, diff) : [];
+  const used = new Set(roomBeds.map((b) => b.label));
+  const create: string[] = [];
+  for (let i = 0; create.length < diff - revive.length; i++) {
+    const label = bedLabelFor(i);
+    if (!used.has(label)) create.push(label);
+  }
+  const labels = [...active.filter((b) => !retire.includes(b)), ...revive].map((b) => b.label).concat(create)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return { retire, revive, create, labels, free: free.length, possible: diff >= 0 || free.length >= -diff };
+}
+
 /** Create a room and its beds, or update a room (capacity changes add or retire beds). */
 export async function saveRoom(input: {
   id?: string;
@@ -51,6 +72,11 @@ export async function saveRoom(input: {
   category: string;
   capacity: number;
   defaultRent: Paise | null;
+  upperRent: Paise | null;
+  dayRent: Paise | null;
+  upperDayRent: Paise | null;
+  /** Position of each bed by its label; beds left out are ordinary beds. */
+  decks: Record<string, BedDeck | null>;
   notes: string;
 }) {
   const number = input.number.trim();
@@ -74,56 +100,32 @@ export async function saveRoom(input: {
       throw new Error("Cannot move a room with occupied beds to another floor. Transfer the residents first.");
   }
 
-  const diff = input.capacity - activeBeds.length;
-  if (diff < 0) {
-    // retire free beds, highest label first
-    const removable = [...activeBeds].filter((x) => x.status !== "occupied").sort((x, y) => y.label.localeCompare(x.label, undefined, { numeric: true }));
-    if (removable.length < -diff)
-      throw new Error(`Cannot reduce capacity to ${input.capacity}: only ${removable.length} bed(s) are free. Vacate or transfer residents first.`);
-    for (const bed of removable.slice(0, -diff)) {
-      b.update(doc(db, "beds", bed.id), { active: false, status: "maintenance" });
-      touchedBeds.push(bed.id);
-    }
-  } else if (diff > 0) {
-    // reuse retired beds first, then create new labels
-    const retired = roomBeds.filter((x) => !x.active).sort((x, y) => x.label.localeCompare(y.label, undefined, { numeric: true }));
-    let toAdd = diff;
-    for (const bed of retired) {
-      if (!toAdd) break;
-      b.update(doc(db, "beds", bed.id), { active: true, status: "available", residentId: null, allocationId: null, code: `${number}-${bed.label}` });
-      touchedBeds.push(bed.id);
-      toAdd--;
-    }
-    const used = new Set(roomBeds.map((x) => x.label));
-    let i = 0;
-    while (toAdd > 0) {
-      const label = bedLabelFor(i++);
-      if (used.has(label)) continue;
-      const ref = doc(collection(db, "beds"));
-      const bed: Omit<Bed, "id"> = {
-        floorId: input.floorId, roomId: roomRef.id, label, code: `${number}-${label}`,
-        status: "available", active: true, residentId: null, allocationId: null,
-      };
-      b.set(ref, bed);
-      touchedBeds.push(ref.id);
-      toAdd--;
-    }
+  const plan = planBeds(roomBeds, input.capacity);
+  if (!plan.possible)
+    throw new Error(`Cannot reduce capacity to ${input.capacity}: only ${plan.free} bed(s) are free. Vacate or transfer residents first.`);
+  for (const label of plan.create) {
+    const ref = doc(collection(db, "beds"));
+    const bed: Omit<Bed, "id"> = {
+      floorId: input.floorId, roomId: roomRef.id, label, code: `${number}-${label}`, deck: input.decks[label] ?? null,
+      status: "available", active: true, residentId: null, allocationId: null,
+    };
+    b.set(ref, bed);
+    touchedBeds.push(ref.id);
   }
-  // keep bed codes / floor in sync with room number / floor
+  // Retire or bring back beds, and keep code, floor and position in step with the room.
   for (const bed of roomBeds) {
-    if (touchedBeds.includes(bed.id)) {
-      if (bed.floorId !== input.floorId) b.update(doc(db, "beds", bed.id), { floorId: input.floorId });
-      continue;
-    }
-    if (bed.code !== `${number}-${bed.label}` || bed.floorId !== input.floorId) {
-      b.update(doc(db, "beds", bed.id), { code: `${number}-${bed.label}`, floorId: input.floorId });
-      touchedBeds.push(bed.id);
-    }
+    const next: Partial<Bed> = { code: `${number}-${bed.label}`, floorId: input.floorId, deck: input.decks[bed.label] ?? null };
+    if (plan.retire.includes(bed)) Object.assign(next, { active: false, status: "maintenance" });
+    if (plan.revive.includes(bed)) Object.assign(next, { active: true, status: "available", residentId: null, allocationId: null });
+    const changed = Object.entries(next).some(([k, v]) => (bed[k as keyof Bed] ?? null) !== v);
+    if (!changed) continue;
+    b.update(doc(db, "beds", bed.id), next);
+    touchedBeds.push(bed.id);
   }
 
   const data: Omit<Room, "id"> = {
     floorId: input.floorId, number, category: input.category, capacity: input.capacity,
-    defaultRent: input.defaultRent, notes: input.notes.trim(),
+    defaultRent: input.defaultRent, upperRent: input.upperRent, dayRent: input.dayRent, upperDayRent: input.upperDayRent, notes: input.notes.trim(),
     active: (rooms ?? []).find((r) => r.id === input.id)?.active ?? true,
   };
   b.set(roomRef, data, { merge: true });

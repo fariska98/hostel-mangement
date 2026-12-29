@@ -9,6 +9,7 @@ import { chargesInRange } from "@/lib/services/rent";
 import { allocationsInRange } from "@/lib/services/allocations";
 import { addMonths, currentMonth, firstDayOfMonth, formatDate, monthLabel, monthRange, todayISO } from "@/lib/dates";
 import { formatINR, paiseToNumber, sumPaise } from "@/lib/money";
+import { stayRateLabel } from "@/lib/stays";
 import { errMsg, naturalCompare } from "@/lib/utils-extra";
 import { exportTable, exportWorkbook } from "@/lib/export";
 import { EmptyState, ExportMenu, Field, LoadingBlock, NativeSelect, PageHeader, ResidentStatusBadge, StatCard, TableWrap } from "@/components/common";
@@ -84,7 +85,7 @@ function ResidentsReport() {
             { header: "Address", value: (r) => r.address }, { header: "Emergency name", value: (r) => r.emergencyName }, { header: "Emergency phone", value: (r) => r.emergencyPhone },
             { header: "ID type", value: (r) => r.idType }, { header: "Status", value: (r) => r.status }, { header: "Floor", value: (r) => r.current?.floorName },
             { header: "Bed", value: (r) => r.current?.bedCode }, { header: "Admission date", value: (r) => r.admissionDate }, { header: "Vacated date", value: (r) => r.vacatedDate },
-            { header: "Monthly rent", value: (r) => (r.current ? paiseToNumber(r.current.monthlyRent) : null) }, { header: "Deposit balance", value: (r) => paiseToNumber(r.deposit.balance) },
+            { header: "Monthly rent", value: (r) => (r.current && !r.current.term ? paiseToNumber(r.current.monthlyRent) : null) }, { header: "Fixed-day stay", value: (r) => (r.current?.term ? stayRateLabel(r.current) : "") }, { header: "Deposit balance", value: (r) => paiseToNumber(r.deposit.balance) },
           ], rows, f, "Residents")
         }
       >
@@ -119,7 +120,7 @@ function ResidentsReport() {
                   <TableCell><Link className="hover:underline" href={`/residents/view/?id=${r.id}`}>{r.fullName}</Link><div className="text-xs text-muted-foreground">{r.occupation}</div></TableCell>
                   <TableCell>{r.phone}</TableCell><TableCell>{r.type}</TableCell><TableCell>{r.current?.bedCode ?? "—"}</TableCell>
                   <TableCell className="whitespace-nowrap">{formatDate(r.admissionDate)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.current ? formatINR(r.current.monthlyRent) : "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.current ? stayRateLabel(r.current) : "—"}</TableCell>
                   <TableCell><ResidentStatusBadge status={r.status} /></TableCell>
                 </TableRow>
               ))}
@@ -312,7 +313,7 @@ function StatementReport() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-semibold">{r.fullName} <span className="text-sm font-normal text-muted-foreground">{r.code}</span></h2>
-              <p className="text-xs text-muted-foreground">{r.current ? `Bed ${r.current.bedCode} · ${formatINR(r.current.monthlyRent)}/month` : r.status} · deposit balance {formatINR(r.deposit.balance)}</p>
+              <p className="text-xs text-muted-foreground">{r.current ? `Bed ${r.current.bedCode} · ${stayRateLabel(r.current)}` : r.status} · deposit balance {formatINR(r.deposit.balance)}</p>
             </div>
             <Button variant="outline" onClick={() => window.print()} className="print:hidden">Print</Button>
           </div>

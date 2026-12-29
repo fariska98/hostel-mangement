@@ -3,20 +3,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import { useStore } from "@/lib/store";
-import type { ChargeStatus, RentCharge } from "@/lib/types";
+import type { ChargeStatus, RentCharge, Resident } from "@/lib/types";
 import { chargesForMonth, generateLedger } from "@/lib/services/rent";
-import { addMonths, currentMonth, lastDayOfMonth, monthLabel } from "@/lib/dates";
+import { currentMonth, lastDayOfMonth, monthLabel } from "@/lib/dates";
+import { isBilledMonthly } from "@/lib/stays";
 import { formatINR, paiseToNumber, sumPaise } from "@/lib/money";
 import { errMsg, naturalCompare } from "@/lib/utils-extra";
 import { exportTable } from "@/lib/export";
 import {
-  ChargeStatusBadge, ConfirmDialog, EmptyState, ExportMenu, LoadingBlock, NativeSelect, PageHeader, Pager, SearchInput, StatCard, TableWrap, usePagination,
+  ChargeStatusBadge, ConfirmDialog, EmptyState, ExportMenu, LoadingBlock, MonthNav, NativeSelect, PageHeader, Pager, SearchInput, StatCard, TableWrap, usePagination,
 } from "@/components/common";
 import { AdjustChargeDialog, PaymentDialog } from "@/components/dialogs";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NoteButton, NoteDialog } from "@/components/notes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -30,6 +31,8 @@ export default function RentLedgerPage() {
   const [pay, setPay] = useState<{ residentId: string; month: string } | null>(null);
   const [adjust, setAdjust] = useState<RentCharge | null>(null);
   const [confirmGen, setConfirmGen] = useState(false);
+  const [note, setNote] = useState<Resident | null>(null);
+  const resById = useMemo(() => new Map(residents.map((r) => [r.id, r])), [residents]);
 
   const load = useCallback(async () => {
     setCharges(null);
@@ -45,7 +48,7 @@ export default function RentLedgerPage() {
   }, [load]);
 
   const billed = new Set((charges ?? []).map((c) => c.residentId));
-  const unbilled = residents.filter((r) => r.status === "active" && r.current && r.current.startDate <= lastDayOfMonth(month) && !billed.has(r.id));
+  const unbilled = residents.filter((r) => r.status === "active" && isBilledMonthly(r) && r.current!.startDate <= lastDayOfMonth(month) && !billed.has(r.id));
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -85,6 +88,7 @@ export default function RentLedgerPage() {
                   { header: "Paid", value: (c) => paiseToNumber(c.amountPaid) },
                   { header: "Balance", value: (c) => paiseToNumber(c.amountDue - c.amountPaid) },
                   { header: "Status", value: (c) => c.status },
+                  { header: "Notes", value: (c) => resById.get(c.residentId)?.notes },
                 ], filtered, f, monthLabel(month))
               }
             />
@@ -93,12 +97,7 @@ export default function RentLedgerPage() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
-        <Button variant="outline" size="icon" onClick={() => setMonth(addMonths(month, -1))} aria-label="Previous month"><ChevronLeft /></Button>
-        <Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="w-40" />
-        <Button variant="outline" size="icon" onClick={() => setMonth(addMonths(month, 1))} aria-label="Next month"><ChevronRight /></Button>
-        {month !== currentMonth() && <Button variant="ghost" size="sm" onClick={() => setMonth(currentMonth())}>This month</Button>}
-      </div>
+      <MonthNav month={month} onChange={setMonth} />
       <h2 className="mb-3 hidden text-lg font-semibold print:block">{settings.name} – Rent ledger {monthLabel(month)}</h2>
 
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -156,8 +155,9 @@ export default function RentLedgerPage() {
                 {pg.slice.map((c) => (
                   <TableRow key={c.id}>
                     <TableCell>
-                      <Link href={`/residents/view/?id=${c.residentId}`} className="font-medium hover:underline">{c.residentName}</Link>
-                      <div className="text-xs text-muted-foreground">{c.residentCode}{c.adjustments?.length ? " · corrected" : ""}</div>
+                      <Link href={`/residents/view/?id=${c.residentId}`} className="font-medium hover:underline">{c.residentName}</Link>{" "}
+                      <NoteButton resident={resById.get(c.residentId)} onOpen={setNote} />
+                      <div className="text-xs text-muted-foreground">{c.residentCode}{c.source === "stay" ? " · fixed-day stay" : ""}{c.adjustments?.length ? " · corrected" : ""}</div>
                     </TableCell>
                     <TableCell>{c.bedCode || "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatINR(c.amountDue)}</TableCell>
@@ -169,6 +169,9 @@ export default function RentLedgerPage() {
                       <DropdownMenu>
                         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="More" />}><MoreHorizontal /></DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          {resById.has(c.residentId) && (
+                            <DropdownMenuItem onClick={() => setNote(resById.get(c.residentId)!)}>{resById.get(c.residentId)!.notes ? "Open note" : "Add note…"}</DropdownMenuItem>
+                          )}
                           <DropdownMenuItem onClick={() => setAdjust(c)}>Correct rent due…</DropdownMenuItem>
                           <DropdownMenuItem render={<Link href={`/residents/view/?id=${c.residentId}`} />}>Open resident</DropdownMenuItem>
                         </DropdownMenuContent>
@@ -210,6 +213,7 @@ export default function RentLedgerPage() {
         }}
       />
       <PaymentDialog open={!!pay} onOpenChange={(o) => !o && setPay(null)} residentId={pay?.residentId || null} month={pay?.month} onDone={load} />
+      <NoteDialog resident={note} onClose={() => setNote(null)} />
       <AdjustChargeDialog charge={adjust} open={!!adjust} onOpenChange={(o) => !o && setAdjust(null)} onDone={load} />
     </>
   );

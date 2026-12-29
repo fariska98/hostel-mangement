@@ -1,6 +1,6 @@
 [
   {
-    "origin": ["https://YOUR-PROJECT-ID.web.app", "https://YOUR-PROJECT-ID.firebaseapp.com", "http://localhost:3000"],
+    "origin": ["https://hostel-mgmt-hms.web.app", "https://hostel-mgmt-hms.firebaseapp.com", "http://localhost:3000"],
     "method": ["GET"],
     "maxAgeSeconds": 3600
   }

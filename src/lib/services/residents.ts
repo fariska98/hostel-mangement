@@ -120,6 +120,17 @@ export async function setResidentStatus(id: string, status: Exclude<ResidentStat
   await refreshDocs("residents", [id]);
 }
 
+/** The note shown in the rent ledger, for example who pays the rent and their phone number. */
+export async function setResidentNotes(id: string, notes: string) {
+  const r = (getState().residents ?? []).find((x) => x.id === id);
+  const b = writeBatch(db);
+  b.update(doc(db, "residents", id), { notes: notes.trim(), updatedAt: serverTimestamp() });
+  writeAudit(b, "resident.notes", "resident", id, `${notes.trim() ? "Updated" : "Removed"} note for ${r?.code ?? id} ${r?.fullName ?? ""}`,
+    { changes: { notes: [r?.notes ?? null, notes.trim()] } });
+  await b.commit();
+  await refreshDocs("residents", [id]);
+}
+
 export async function markReviewed(id: string) {
   const b = writeBatch(db);
   b.update(doc(db, "residents", id), { needsReview: false, updatedAt: serverTimestamp() });

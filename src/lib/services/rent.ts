@@ -5,9 +5,10 @@ import {
 import { db } from "../firebase";
 import { writeAudit, nowISO, currentUserEmail } from "../audit";
 import { getState, refreshDocs } from "../store";
-import type { ChargeStatus, DepositTxn, DepositTxnType, Paise, Payment, RentCharge, Resident } from "../types";
+import type { ChargeStatus, CurrentStay, DepositTxn, DepositTxnType, Paise, Payment, RentCharge, Resident } from "../types";
 import { isISODate, isMonth, lastDayOfMonth, monthLabel } from "../dates";
 import { formatINR } from "../money";
+import { isBilledMonthly } from "../stays";
 
 export const chargeId = (residentId: string, month: string) => `${residentId}_${month}`;
 
@@ -35,10 +36,30 @@ function newCharge(r: Resident & { id: string }, month: string, amountDue: Paise
   };
 }
 
-/** Residents whose current stay began on or before the end of `month` and who have no charge yet. */
+/**
+ * Bill a fixed-day stay (or its extension) to one rent month, inside the caller's transaction.
+ * If that month already has a charge the amount is added to it, so nothing billed earlier is lost.
+ */
+export function billStay(
+  tx: Transaction, r: Resident & { id: string }, stay: CurrentStay, existing: RentCharge | null, month: string, amount: Paise, reason: string,
+) {
+  if (amount === 0) return;
+  const ref = doc(db, "rentCharges", chargeId(r.id, month));
+  if (!existing) {
+    tx.set(ref, { ...newCharge({ ...r, current: stay }, month, amount, "stay"), notes: reason });
+    return;
+  }
+  const due = existing.amountDue + amount;
+  tx.update(ref, {
+    amountDue: due, status: chargeStatus(due, existing.amountPaid), updatedAt: serverTimestamp(),
+    adjustments: [...(existing.adjustments ?? []), { from: existing.amountDue, to: due, reason, at: nowISO(), by: currentUserEmail() }],
+  });
+}
+
+/** Residents billed monthly whose current stay began on or before the end of `month` and who have no charge yet. */
 export async function ledgerPreview(month: string) {
   const residents = (getState().residents ?? []).filter(
-    (r) => r.status === "active" && r.current && r.current.startDate <= lastDayOfMonth(month),
+    (r) => r.status === "active" && isBilledMonthly(r) && r.current!.startDate <= lastDayOfMonth(month),
   );
   const existing = await chargesForMonth(month);
   const have = new Set(existing.map((c) => c.residentId));
@@ -144,8 +165,8 @@ function applyPayment(
     due = chargeSnap.data!.amountDue;
     paid = chargeSnap.data!.amountPaid;
   } else {
-    const d = p.dueIfMissing ?? r.current?.monthlyRent;
-    if (d === undefined || d === null) throw new Error(`No rent charge exists for ${monthLabel(p.month)}. Enter the rent due for that month.`);
+    const d = p.dueIfMissing ?? (isBilledMonthly(r) ? r.current!.monthlyRent : null);
+    if (d === null) throw new Error(`No rent charge exists for ${monthLabel(p.month)}. Enter the rent due for that month.`);
     due = d;
     paid = 0;
   }

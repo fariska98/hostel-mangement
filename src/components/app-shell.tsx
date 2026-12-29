@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BedDouble, BookOpenCheck, ClipboardList, FileSpreadsheet, History, LayoutDashboard, LogOut, Menu,
-  PiggyBank, ReceiptIndianRupee, Settings, Users,
+  BedDouble, BedSingle, BookOpenCheck, BriefcaseBusiness, ClipboardList, ClipboardPen, FileSpreadsheet, History, LayoutDashboard, LogOut, Menu,
+  PiggyBank, ReceiptIndianRupee, Settings, Users, WalletCards,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./auth-provider";
@@ -21,7 +21,9 @@ const GROUPS = [
     items: [
       { href: "/dashboard/", label: "Dashboard", icon: LayoutDashboard },
       { href: "/rooms/", label: "Rooms & Beds", icon: BedDouble },
+      { href: "/dormitory/", label: "Dormitory", icon: BedSingle },
       { href: "/residents/", label: "Residents", icon: Users },
+      { href: "/registrations/", label: "Registrations", icon: ClipboardPen },
     ],
   },
   {
@@ -30,6 +32,8 @@ const GROUPS = [
       { href: "/rent/", label: "Rent Ledger", icon: BookOpenCheck },
       { href: "/payments/", label: "Payments", icon: ReceiptIndianRupee },
       { href: "/deposits/", label: "Deposits", icon: PiggyBank },
+      { href: "/expenses/", label: "Expenses", icon: WalletCards },
+      { href: "/employees/", label: "Employees", icon: BriefcaseBusiness },
     ],
   },
   {

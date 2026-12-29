@@ -19,6 +19,10 @@ export const DEFAULT_SETTINGS: HostelSettings = {
   residentTypes: ["Student", "Worker", "Other"],
   paymentModes: ["Cash", "Bank Transfer", "UPI", "Other"],
   idTypes: ["Aadhaar", "PAN", "Passport", "Driving Licence", "Voter ID", "College ID", "Other"],
+  expenseCategories: [
+    "Electricity", "Water", "Gas", "Groceries", "Internet", "Repairs", "Cleaning supplies", "Building rent", "Tax & licence", "Other",
+  ],
+  employeeRoles: ["Cook", "Cleaner", "Warden", "Security", "Other"],
   rentDueDay: 10,
 };
 

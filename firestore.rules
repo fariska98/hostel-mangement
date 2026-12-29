@@ -1,7 +1,8 @@
 rules_version = '2';
 
 // Hostel Management – Firestore security rules
-// Only the single administrator account can read or write anything (FRD §4, §9, BR-01/02).
+// Only the single administrator account can read or write anything (FRD §4, §9, BR-01/02), with one
+// exception: a person holding the current registration link can send in (never read) their own details.
 // Only the administrator account (by Firebase Auth user ID, so no e-mail is published) has access.
 // Set it with:  npm run set-admin -- <admin uid>   (then npm run deploy:rules)
 // Financial history is append-only: payments, deposit entries, rent charges, allocations and audit
@@ -18,6 +19,7 @@ service cloud.firestore {
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function unchanged(keys) { return !changed().hasAny(keys); }
     function isMoney(v) { return v is int && v >= 0; }
+    function optMoney(key) { return d().get(key, null) == null || isMoney(d()[key]); }
     function isDate(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
     function isMonth(v) { return v is string && v.matches('^[0-9]{4}-(0[1-9]|1[0-2])$'); }
     function optDate(v) { return v == null || isDate(v); }
@@ -44,7 +46,8 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create, update: if isAdmin() && d().number is string && d().number.size() > 0
         && d().floorId is string && d().capacity is int && d().capacity >= 1 && d().capacity <= 50
-        && (d().defaultRent == null || isMoney(d().defaultRent));
+        && (d().defaultRent == null || isMoney(d().defaultRent))
+        && optMoney('upperRent') && optMoney('dayRent') && optMoney('upperDayRent');
       allow delete: if false;
     }
 
@@ -52,7 +55,7 @@ service cloud.firestore {
     // and an occupied bed can never be re-pointed at another resident without being released first.
     function validBed() {
       return d().status in ['available', 'occupied', 'maintenance']
-        && d().roomId is string && d().code is string
+        && d().roomId is string && d().code is string && d().get('deck', null) in [null, 'lower', 'upper']
         && ((d().status == 'occupied' && d().residentId is string && d().allocationId is string)
             || (d().status != 'occupied' && d().residentId == null));
     }
@@ -113,6 +116,58 @@ service cloud.firestore {
       allow update: if isAdmin() && resource.data.status == 'valid' && d().status == 'void'
         && changed().hasOnly(['status', 'voidReason', 'voidedAt']);
       allow delete: if false;
+    }
+
+    match /employees/{id} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && d().name is string && d().name.size() > 0 && d().role is string
+        && isDate(d().joinDate) && optDate(d().leftDate) && d().salaries is list && d().salaries.size() > 0;
+      allow delete: if false;
+    }
+
+    // Like payments: never deleted or changed, only voided with a reason.
+    match /expenses/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && d().kind in ['general', 'salary'] && d().category is string && d().category.size() > 0
+        && d().amount is int && d().amount > 0 && isDate(d().date) && d().status in ['valid', 'void']
+        && (d().kind != 'salary' || (d().employeeId is string && isMonth(d().salaryMonth)));
+      allow update: if isAdmin() && resource.data.status == 'valid' && d().status == 'void'
+        && changed().hasOnly(['status', 'voidReason', 'voidedAt']);
+      allow delete: if false;
+    }
+
+    // The link's secret is the document ID, so "get" needs the full link; the list stays private.
+    match /registrationLinks/{token} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && d().active is bool && token.matches('^[0-9a-f]{32}$');
+      allow delete: if false;
+    }
+
+    function text(key, max) { return d()[key] is string && d()[key].size() <= max; }
+    function validRegistration() {
+      return d().keys().hasOnly(['token', 'fullName', 'phone', 'altPhone', 'type', 'occupation', 'address', 'emergencyName',
+            'emergencyPhone', 'emergencyRelation', 'idType', 'idNumber', 'stay', 'days', 'joinDate', 'notes', 'status',
+            'residentId', 'handledAt', 'createdAt'])
+        && text('fullName', 100) && d().fullName.size() > 0
+        && d().phone is string && d().phone.matches('^[0-9]{10,15}$')
+        && text('altPhone', 15) && text('type', 40) && text('occupation', 120) && text('address', 400)
+        && text('emergencyName', 100) && text('emergencyPhone', 15) && text('emergencyRelation', 40)
+        && text('idType', 40) && text('idNumber', 40) && text('notes', 500)
+        && d().stay in ['room', 'dormitory'] && isDate(d().joinDate)
+        && (d().days == null || (d().days is int && d().days >= 1 && d().days <= 365))
+        && d().status == 'new' && d().residentId == null && d().handledAt == null && d().createdAt == request.time;
+    }
+    function linkIsActive() {
+      return d().token is string && d().token.matches('^[0-9a-f]{32}$')
+        && get(/databases/$(database)/documents/registrationLinks/$(d().token)).data.active == true;
+    }
+    match /registrations/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() || (validRegistration() && linkIsActive());
+      allow update: if isAdmin() && d().status == 'accepted' && changed().hasOnly(['status', 'residentId', 'handledAt']);
+      // Unwanted forms hold personal details, so they can be removed.
+      allow delete: if isAdmin() && resource.data.status == 'new';
     }
 
     match /auditLogs/{id} {

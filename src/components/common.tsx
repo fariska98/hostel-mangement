@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ChevronLeft, ChevronRight, Download, Loader2, Printer, Search } from "lucide-react";
 import type { BedStatus, ChargeStatus, ResidentStatus } from "@/lib/types";
+import { addMonths, currentMonth } from "@/lib/dates";
 
 export function PageHeader({ title, description, actions }: { title: string; description?: React.ReactNode; actions?: React.ReactNode }) {
   return (
@@ -217,6 +218,17 @@ export function SearchInput({ value, onChange, placeholder = "Search…", classN
     <div className={cn("relative", className)}>
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input className="pl-8" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} type="search" />
+    </div>
+  );
+}
+
+export function MonthNav({ month, onChange }: { month: string; onChange: (m: string) => void }) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
+      <Button variant="outline" size="icon" onClick={() => onChange(addMonths(month, -1))} aria-label="Previous month"><ChevronLeft /></Button>
+      <Input type="month" aria-label="Month" value={month} onChange={(e) => e.target.value && onChange(e.target.value)} className="w-40" />
+      <Button variant="outline" size="icon" onClick={() => onChange(addMonths(month, 1))} aria-label="Next month"><ChevronRight /></Button>
+      {month !== currentMonth() && <Button variant="ghost" size="sm" onClick={() => onChange(currentMonth())}>This month</Button>}
     </div>
   );
 }

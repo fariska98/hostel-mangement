@@ -12,9 +12,10 @@ import { addResidentDocument, markReviewed, removeResidentDocument, setResidentP
 import { deleteFile, uploadDocument, uploadPhoto } from "@/lib/services/files";
 import { formatINR } from "@/lib/money";
 import { daysBetween, formatDate, monthLabel, todayISO } from "@/lib/dates";
+import { daysLeftLabel, isEnding, stayPeriodLabel } from "@/lib/stays";
 import { errMsg } from "@/lib/utils-extra";
 import { Avatar, ConfirmDialog, EmptyState, KV, LinkButton, LoadingBlock, Pill, ResidentStatusBadge, Spinner, TableWrap } from "@/components/common";
-import { AdmitDialog, NoticeDialog, PaymentDialog, RentChangeDialog, TransferDialog, VacateDialog, DepositDialog } from "@/components/dialogs";
+import { AdmitDialog, ExtendStayDialog, NoticeDialog, PaymentDialog, RentChangeDialog, TransferDialog, VacateDialog, DepositDialog } from "@/components/dialogs";
 import { DepositPanel, RentStatement, useResidentFinance } from "@/components/statement";
 import { PrivateImage, openPrivateFile } from "@/components/private-file";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,7 @@ export default function Page() {
   );
 }
 
-type DialogKind = "admit" | "transfer" | "vacate" | "rent" | "notice" | "pay" | "deposit" | "archive" | "restore" | null;
+type DialogKind = "extend" | "admit" | "transfer" | "vacate" | "rent" | "notice" | "pay" | "deposit" | "archive" | "restore" | null;
 
 function ResidentView() {
   const id = useSearchParams().get("id") ?? "";
@@ -125,8 +126,18 @@ function ResidentView() {
               {cur ? (
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="flex items-center gap-1"><BedDouble className="size-4 text-brand" /> Bed <b>{cur.bedCode}</b> · {cur.floorName}</span>
-                  <span>Rent <b>{formatINR(cur.monthlyRent)}</b>/month</span>
-                  <span className="text-muted-foreground">since {formatDate(cur.startDate)} ({stayDays} days)</span>
+                  {cur.term ? (
+                    <>
+                      <span><b>{formatINR(cur.term.amount)}</b> for {cur.term.days} days</span>
+                      <span className="text-muted-foreground">{stayPeriodLabel(cur)}</span>
+                      <Pill className={isEnding(r) ? "bg-warning-soft text-warning-ink" : undefined}>{daysLeftLabel(cur.term.endDate)}</Pill>
+                    </>
+                  ) : (
+                    <>
+                      <span>Rent <b>{formatINR(cur.monthlyRent)}</b>/month</span>
+                      <span className="text-muted-foreground">since {formatDate(cur.startDate)} ({stayDays} days)</span>
+                    </>
+                  )}
                 </span>
               ) : (
                 <span className="text-muted-foreground">{r.status === "vacated" ? `Vacated on ${formatDate(r.vacatedDate)}` : "No bed allocated"}</span>
@@ -137,6 +148,7 @@ function ResidentView() {
         <div className="flex flex-wrap gap-2 print:hidden">
           {cur ? (
             <>
+              {cur.term && <Button variant="outline" onClick={() => setDlg("extend")}>Extend stay</Button>}
               <Button variant="outline" onClick={() => setDlg("transfer")}><ArrowLeftRight /> Transfer</Button>
               <Button variant="outline" onClick={() => setDlg("vacate")}><LogOut /> Vacate</Button>
             </>
@@ -148,8 +160,8 @@ function ResidentView() {
             <DropdownMenuTrigger render={<Button variant="outline" />}>More <ChevronDown /></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem render={<Link href={`/residents/edit/?id=${r.id}`} />}><Pencil /> Edit profile</DropdownMenuItem>
-              {cur && <DropdownMenuItem onClick={() => setDlg("rent")}>Change monthly rent</DropdownMenuItem>}
-              {cur && <DropdownMenuItem onClick={() => setDlg("notice")}>Move-out notice</DropdownMenuItem>}
+              {cur && !cur.term && <DropdownMenuItem onClick={() => setDlg("rent")}>Change monthly rent</DropdownMenuItem>}
+              {cur && !cur.term && <DropdownMenuItem onClick={() => setDlg("notice")}>Move-out notice</DropdownMenuItem>}
               <DropdownMenuItem onClick={() => setDlg("deposit")}>Deposit / advance entry</DropdownMenuItem>
               <DropdownMenuSeparator />
               {r.status === "vacated" && <DropdownMenuItem onClick={() => setDlg("archive")}>Archive record</DropdownMenuItem>}
@@ -169,7 +181,7 @@ function ResidentView() {
           <ul className="mt-1 list-disc pl-5 text-xs">{r.reviewNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>
         </div>
       )}
-      {r.expectedVacateDate && cur && (
+      {r.expectedVacateDate && cur && !cur.term && (
         <div className="mb-4 rounded-lg bg-muted px-3 py-2 text-sm">Expected move-out: <b>{formatDate(r.expectedVacateDate)}</b></div>
       )}
 
@@ -245,7 +257,7 @@ function ResidentView() {
                       <TableCell>{formatDate(a.startDate)}</TableCell>
                       <TableCell>{a.endDate ? formatDate(a.endDate) : <Pill className="bg-positive-soft text-positive-ink">current</Pill>}</TableCell>
                       <TableCell className="text-right tabular-nums">
-                        {formatINR(a.monthlyRent)}
+                        {a.term ? `${formatINR(a.term.amount)} for ${a.term.days} days` : formatINR(a.monthlyRent)}
                         {a.rentChanges?.length > 0 && (
                           <div className="text-xs text-muted-foreground">{a.rentChanges.map((c) => `${formatINR(c.from)}→${formatINR(c.to)} from ${monthLabel(c.effectiveMonth)}`).join("; ")}</div>
                         )}
@@ -287,6 +299,7 @@ function ResidentView() {
         </TabsContent>
       </Tabs>
 
+      <ExtendStayDialog resident={r} open={dlg === "extend"} onOpenChange={(o) => !o && setDlg(null)} onDone={afterChange} />
       <AdmitDialog resident={r} open={dlg === "admit"} onOpenChange={(o) => !o && setDlg(null)} onDone={afterChange} />
       <TransferDialog resident={r} open={dlg === "transfer"} onOpenChange={(o) => !o && setDlg(null)} onDone={afterChange} />
       <VacateDialog resident={r} open={dlg === "vacate"} onOpenChange={(o) => !o && setDlg(null)} onDone={afterChange} />
