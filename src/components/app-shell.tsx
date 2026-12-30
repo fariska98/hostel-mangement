@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   BedDouble, BedSingle, BookOpenCheck, BriefcaseBusiness, ClipboardList, ClipboardPen, FileSpreadsheet, History, LayoutDashboard, LogOut, Menu,
-  PiggyBank, ReceiptIndianRupee, Settings, Users, WalletCards,
+  PiggyBank, ReceiptIndianRupee, Settings, UserRoundX, Users, WalletCards,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./auth-provider";
@@ -23,6 +23,7 @@ const GROUPS = [
       { href: "/rooms/", label: "Rooms & Beds", icon: BedDouble },
       { href: "/dormitory/", label: "Dormitory", icon: BedSingle },
       { href: "/residents/", label: "Residents", icon: Users },
+      { href: "/vacated/", label: "Vacated", icon: UserRoundX },
       { href: "/registrations/", label: "Registrations", icon: ClipboardPen },
     ],
   },

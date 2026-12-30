@@ -236,4 +236,16 @@ export async function allocationsInRange(from: string, to: string): Promise<Allo
   return [...map.values()];
 }
 
+/** The stay each person left from, by resident id (the latest one if they left more than once). */
+export async function lastStays(): Promise<Map<string, Allocation>> {
+  const s = await getDocs(query(collection(db, "allocations"), where("endReason", "==", "vacate")));
+  const map = new Map<string, Allocation>();
+  for (const d of s.docs) {
+    const a = { id: d.id, ...d.data() } as Allocation;
+    const seen = map.get(a.residentId);
+    if (!seen || (a.endDate ?? "") > (seen.endDate ?? "")) map.set(a.residentId, a);
+  }
+  return map;
+}
+
 export const monthOfDate = monthOf;

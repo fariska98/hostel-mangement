@@ -412,7 +412,7 @@ export default function DashboardPage() {
                 ))}
               </ul>
             )}
-            {recentVacated.length > 5 && <div className="px-5 pb-4"><MoreLink href="/residents/?status=vacated">{recentVacated.length - 5} more</MoreLink></div>}
+            {recentVacated.length > 5 && <div className="px-5 pb-4"><MoreLink href="/vacated/">{recentVacated.length - 5} more</MoreLink></div>}
           </Card>
 
           {review.length > 0 && (
