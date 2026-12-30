@@ -40,6 +40,24 @@ export function rentForMonth(r: Pick<Resident, "current" | "admissionDate">, mon
   return { amount: c.firstRent?.month === month ? c.firstRent.amount : part.amount, days: part.days };
 }
 
+/**
+ * What a monthly resident owes for the month they leave in: the days stayed, counting the day they leave.
+ * Leaving on the last day is the same as staying on. Null for a fixed-day stay, which is billed once.
+ */
+export function rentUntil(r: Pick<Resident, "current" | "admissionDate">, leaving: string): { days: number; monthDays: number; amount: Paise; earlier: Paise } | null {
+  const c = r.current;
+  if (!c || c.term || !isISODate(leaving)) return null;
+  const month = monthOf(leaving);
+  const start = c.monthlyFrom ?? r.admissionDate;
+  const from = start && monthOf(start) === month ? Number(start.slice(8)) : 1;
+  const monthDays = Number(lastDayOfMonth(month).slice(8));
+  const last = Number(leaving.slice(8));
+  const days = Math.max(1, last - from + 1);
+  const amount = last === monthDays ? rentForMonth(r, month).amount : Math.round((c.monthlyRent * days) / (monthDays * 100)) * 100;
+  const earlier = c.earlierRent?.month === month ? c.earlierRent.amount : 0;
+  return { days, monthDays, amount: amount + earlier, earlier };
+}
+
 export const daysLeft = (endDate: string, today = todayISO()) => daysBetween(today, endDate);
 /** True from the day before the last day (day 14 of 15) until the person is extended or vacated. */
 export const isEnding = (r: Pick<Resident, "current">, today = todayISO()) =>

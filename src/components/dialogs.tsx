@@ -14,7 +14,7 @@ import { getState, useStore } from "@/lib/store";
 import type { Bed, DepositTxnType, Payment, RentCharge, Resident, Room } from "@/lib/types";
 import { formatINR, paiseToRupeesString, toPaise } from "@/lib/money";
 import { addDays, addMonths, currentMonth, formatDate, monthLabel, monthOf, todayISO } from "@/lib/dates";
-import { bedRates, daysLeftLabel, deckSuffix, isBilledMonthly, isDormRoom, partMonthRent, rentForMonth, stayPeriodLabel } from "@/lib/stays";
+import { bedRates, daysLeftLabel, deckSuffix, isBilledMonthly, isDormRoom, partMonthRent, rentForMonth, rentUntil, stayPeriodLabel } from "@/lib/stays";
 import { errMsg } from "@/lib/utils-extra";
 import { admitResident, changeRent, extendStay, setExpectedVacate, transferResident, vacateResident } from "@/lib/services/allocations";
 import {
@@ -245,35 +245,67 @@ export function ExtendStayDialog({ resident, open, onOpenChange, onDone }: Base 
 export function VacateDialog({ resident, open, onOpenChange, onDone }: Base & { resident: Resident }) {
   const [date, setDate] = useState(todayISO());
   const [reason, setReason] = useState("");
-  const [dues, setDues] = useState<number | null>(null);
+  const [charges, setCharges] = useState<RentCharge[] | null>(null);
+  const [typed, setTyped] = useState<string | null>(null); // null follows the days stayed
   const { busy, run } = useBusy();
   useEffect(() => {
     if (!open) return;
     setDate(resident.current?.term ? todayISO() : (resident.expectedVacateDate ?? todayISO()));
     setReason("");
-    setDues(null);
-    chargesForResident(resident.id)
-      .then((cs) => setDues(cs.reduce((a, c) => a + Math.max(0, c.amountDue - c.amountPaid), 0)))
-      .catch(() => setDues(null));
+    setTyped(null);
+    setCharges(null);
+    chargesForResident(resident.id).then(setCharges).catch((e) => toast.error(errMsg(e)));
   }, [open, resident]);
   if (!resident.current) return null;
+
+  const month = monthOf(date);
+  const charge = charges?.find((c) => c.month === month);
+  const later = charges?.filter((c) => c.month > month && c.amountDue > c.amountPaid) ?? [];
+  // A month that also holds a fixed-day stay cannot be split by days, so its bill is left alone.
+  const until = charges && !(charge?.source === "stay" && !resident.current.earlierRent) ? rentUntil(resident, date) : null;
+  // Never raise a bill that was already agreed lower.
+  const usual = until ? Math.min(until.amount, charge?.amountDue ?? until.amount) : 0;
+  const rent = typed === null ? usual : toPaise(typed);
+  const paid = charge?.amountPaid ?? 0;
+  const extra = until && rent !== null ? Math.max(0, paid - rent) : 0;
+  const owed = (c: RentCharge) => Math.max(0, c.amountDue - c.amountPaid);
+  const dues = charges && (until
+    ? charges.filter((c) => c.month < month).reduce((a, c) => a + owed(c), 0) + Math.max(0, (rent ?? 0) - paid)
+    : charges.reduce((a, c) => a + owed(c), 0));
   return (
     <Shell
-      open={open} onOpenChange={onOpenChange} busy={busy} submitLabel="Vacate & release bed"
+      open={open} onOpenChange={onOpenChange} busy={busy} submitLabel="Vacate & release bed" submitDisabled={!charges}
       title={`Vacate ${resident.fullName}`}
       description={<>Bed <b>{resident.current.bedCode}</b> will be released and marked available. The stay is kept in history.</>}
       onSubmit={() =>
         run(async () => {
-          await vacateResident({ residentId: resident.id, date, reason });
+          if (until && rent === null) throw new Error("Enter the rent for the month of leaving.");
+          await vacateResident({ residentId: resident.id, date, reason, rent: until ? rent : null });
           toast.success(`${resident.fullName} vacated; bed ${resident.current!.bedCode} is now available`);
           onOpenChange(false);
           onDone?.();
         })
       }
     >
+      <Field label="Vacating date" required>
+        <Input type="date" value={date} min={resident.current.startDate} onChange={(e) => { setDate(e.target.value); setTyped(null); }} required />
+      </Field>
+      {until && (
+        <div className="grid gap-1.5">
+          <Field label={`Rent for ${monthLabel(month)}`} required hint={`${until.days} of ${until.monthDays} days, counting the leaving day${until.earlier ? `, plus ${formatINR(until.earlier)} for the earlier stay this month` : ""} = ${formatINR(until.amount)}. ${charge ? `Billed now: ${formatINR(charge.amountDue)}` : "Not billed yet"}`}>
+            <MoneyInput value={typed ?? paiseToRupeesString(usual)} onChange={setTyped} required />
+          </Field>
+          {extra > 0 && (
+            <p className="rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning-ink">
+              {formatINR(paid)} is already paid, {formatINR(extra)} more than this. The bill stays at {formatINR(paid)}; if you return the extra money, note it in the reason.
+            </p>
+          )}
+          {later.length > 0 && <p className="text-xs text-muted-foreground">Unpaid rent billed after this month ({later.map((c) => monthLabel(c.month)).join(", ")}) will be cleared.</p>}
+        </div>
+      )}
       <div className="grid gap-2 rounded-lg border p-3 text-sm">
         <div className="flex justify-between">
-          <span className="text-muted-foreground">Outstanding rent</span>
+          <span className="text-muted-foreground">Rent still to collect</span>
           <b className={dues ? "text-negative" : ""}>{dues === null ? "…" : formatINR(dues)}</b>
         </div>
         <div className="flex justify-between">
@@ -286,9 +318,6 @@ export function VacateDialog({ resident, open, onOpenChange, onDone }: Base & { 
           </p>
         )}
       </div>
-      <Field label="Vacating date" required>
-        <Input type="date" value={date} min={resident.current.startDate} onChange={(e) => setDate(e.target.value)} required />
-      </Field>
       <Field label="Reason (optional)">
         <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="e.g. course completed" />
       </Field>

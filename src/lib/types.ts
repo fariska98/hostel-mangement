@@ -85,6 +85,8 @@ export interface CurrentStay {
   monthlyFrom?: string | null;
   /** Rent agreed by hand for the month of joining, instead of the share worked out by days. */
   firstRent?: { month: string; amount: Paise } | null;
+  /** Rent already billed for an earlier stay in the month this one began (left and came back). */
+  earlierRent?: { month: string; amount: Paise } | null;
 }
 
 export interface DepositSummary {
@@ -197,7 +199,7 @@ export interface RentCharge {
   notes: string;
   adjustments: ChargeAdjustment[];
   source: "ledger" | "payment" | "import" | "stay";
-  days?: number | null; // days billed, when the person joined during the month
+  days?: number | null; // days billed, when the person joined or left during the month
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

@@ -74,7 +74,7 @@ export default function RentLedgerPage() {
     <>
       <PageHeader
         title="Rent Ledger"
-        description="Rent by calendar month; people who join during a month pay for their days. Partial and multiple payments per month are supported."
+        description="Rent by calendar month. People who join or leave during a month pay for their days."
         actions={
           <>
             <ExportMenu
@@ -159,7 +159,7 @@ export default function RentLedgerPage() {
                     <TableCell>
                       <Link href={`/residents/view/?id=${c.residentId}`} className="font-medium hover:underline">{c.residentName}</Link>{" "}
                       <NoteButton resident={resById.get(c.residentId)} onOpen={setNote} />
-                      <div className="text-xs text-muted-foreground">{c.residentCode}{c.source === "stay" ? " · fixed-day stay" : ""}{c.days ? ` · joined this month, ${c.days} day${c.days === 1 ? "" : "s"}` : ""}{c.adjustments?.length ? " · corrected" : ""}</div>
+                      <div className="text-xs text-muted-foreground">{c.residentCode}{c.source === "stay" ? " · fixed-day stay" : ""}{c.days ? ` · ${c.days} day${c.days === 1 ? "" : "s"}` : ""}{c.adjustments?.length ? " · corrected" : ""}</div>
                     </TableCell>
                     <TableCell>{c.bedCode || "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatINR(c.amountDue)}</TableCell>

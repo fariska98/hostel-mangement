@@ -4,8 +4,8 @@ import { writeAudit, nowISO, currentUserEmail } from "../audit";
 import { refreshDocs, getState } from "../store";
 import type { Allocation, Bed, CurrentStay, Floor, Paise, RentCharge, Resident, Room, StayTerm } from "../types";
 import { addDays, isISODate, monthOf } from "../dates";
-import { termEndDate } from "../stays";
-import { billStay, chargeId } from "./rent";
+import { partMonthRent, rentUntil, termEndDate } from "../stays";
+import { billLeaving, billStay, chargeId, chargesForResident } from "./rent";
 import { formatINR } from "../money";
 
 function stayFor(bed: Bed & { id: string }, allocationId: string, monthlyRent: Paise, startDate: string, term: StayTerm | null): CurrentStay {
@@ -48,7 +48,7 @@ export async function admitResident(p: {
     const bedRef = doc(db, "beds", p.bedId);
     const resRef = doc(db, "residents", p.residentId);
     const [bs, rs] = await Promise.all([tx.get(bedRef), tx.get(resRef)]);
-    const cs = term ? await tx.get(doc(db, "rentCharges", chargeId(p.residentId, month))) : null;
+    const cs = await tx.get(doc(db, "rentCharges", chargeId(p.residentId, month)));
     if (!bs.exists()) throw new Error("Bed not found.");
     if (!rs.exists()) throw new Error("Resident not found.");
     const bed = { id: bs.id, ...(bs.data() as Omit<Bed, "id">) };
@@ -59,6 +59,14 @@ export async function admitResident(p: {
     if (r.status === "archived") throw new Error("Resident is archived. Restore the record before admitting.");
     const stay = stayFor(bed, allocRef.id, monthlyRent, p.startDate, term);
     if (!term && p.firstRent != null) stay.firstRent = { month, amount: p.firstRent };
+    // Back in the month they left: that month is billed up to the leaving day, so add the new days (up to a full month).
+    const billed = cs.exists() ? (cs.data() as RentCharge) : null;
+    let back: Paise = 0;
+    if (!term && billed && r.status === "vacated" && r.vacatedDate && monthOf(r.vacatedDate) === month) {
+      const share = p.firstRent ?? partMonthRent(p.startDate, monthlyRent)?.amount ?? monthlyRent;
+      back = Math.max(0, Math.min(share, monthlyRent - billed.amountDue));
+      stay.earlierRent = { month, amount: Math.max(0, billed.amountDue + back - share) };
+    }
     const alloc: Omit<Allocation, "id"> = {
       residentId: p.residentId, residentName: r.fullName, residentCode: r.code,
       bedId: bed.id, roomId: bed.roomId, floorId: bed.floorId, bedCode: bed.code,
@@ -76,9 +84,8 @@ export async function admitResident(p: {
       updatedAt: serverTimestamp(),
     });
     if (term) {
-      billStay(tx, { ...r, id: rs.id }, stay, cs?.exists() ? (cs.data() as RentCharge) : null, month, term.amount,
-        `${term.days}-day stay from ${term.startDate} to ${term.endDate}`);
-    }
+      billStay(tx, { ...r, id: rs.id }, stay, billed, month, term.amount, `${term.days}-day stay from ${term.startDate} to ${term.endDate}`);
+    } else if (back) billStay(tx, { ...r, id: rs.id }, stay, billed, month, back, `Came back on ${p.startDate}`);
     writeAudit(tx, "allocation.admit", "resident", p.residentId,
       `Admitted ${r.code} ${r.fullName} to bed ${bed.code} from ${p.startDate} ${term ? `for ${term.days} days (until ${term.endDate}) at ${formatINR(term.amount)}` : `at ${formatINR(monthlyRent)}/month`}`,
       { allocationId: allocRef.id, bedId: bed.id });
@@ -123,6 +130,7 @@ export async function transferResident(p: {
       ...stayFor(newBed, allocRef.id, monthlyRent, p.effectiveDate, term),
       monthlyFrom: r.current.term && !term ? p.effectiveDate : (r.current.monthlyFrom ?? null),
       firstRent: r.current.firstRent ?? null,
+      earlierRent: r.current.earlierRent ?? null,
     };
     const alloc: Omit<Allocation, "id"> = {
       residentId: p.residentId, residentName: r.fullName, residentCode: r.code,
@@ -143,9 +151,13 @@ export async function transferResident(p: {
   await Promise.all([refreshDocs("beds", [oldBedId, p.newBedId]), refreshDocs("residents", [p.residentId])]);
 }
 
-/** Vacate a resident: closes the allocation and releases the bed. */
-export async function vacateResident(p: { residentId: string; date: string; reason: string }) {
+/** Vacate a resident: closes the allocation and releases the bed.
+ *  `rent` is what they owe for the month they leave in; null leaves the bills as they are. */
+export async function vacateResident(p: { residentId: string; date: string; reason: string; rent: Paise | null }) {
   if (!isISODate(p.date)) throw new Error("Enter a valid vacating date.");
+  if (p.rent !== null) checkRent(p.rent);
+  const month = monthOf(p.date);
+  const laterMonths = p.rent === null ? [] : (await chargesForResident(p.residentId)).filter((c) => c.month > month).map((c) => c.month);
   let bedId = "";
   await runTransaction(db, async (tx) => {
     const resRef = doc(db, "residents", p.residentId);
@@ -158,6 +170,16 @@ export async function vacateResident(p: { residentId: string; date: string; reas
     const bedRef = doc(db, "beds", r.current.bedId);
     const allocRef = doc(db, "allocations", r.current.allocationId);
     await Promise.all([tx.get(bedRef), tx.get(allocRef)]);
+    const until = p.rent === null ? null : rentUntil(r, p.date);
+    if (until) {
+      const [charge, ...later] = await Promise.all([month, ...laterMonths].map(async (m) => {
+        const s = await tx.get(doc(db, "rentCharges", chargeId(p.residentId, m)));
+        return s.exists() ? (s.data() as RentCharge) : null;
+      }));
+      // The number of days is shown in the ledger only when it explains the whole bill.
+      const days = until.earlier || until.days === until.monthDays ? null : until.days;
+      billLeaving(tx, { ...r, id: rs.id }, p.date, p.rent!, days, charge, later.filter((c) => c !== null));
+    }
     tx.update(allocRef, { endDate: p.date, status: "closed", endReason: "vacate", endNote: p.reason.trim() });
     tx.update(bedRef, { status: "available", residentId: null, allocationId: null });
     tx.update(resRef, {
@@ -165,7 +187,7 @@ export async function vacateResident(p: { residentId: string; date: string; reas
       expectedVacateDate: null, updatedAt: serverTimestamp(),
     });
     writeAudit(tx, "allocation.vacate", "resident", p.residentId,
-      `Vacated ${r.code} ${r.fullName} from bed ${r.current.bedCode} on ${p.date}${p.reason ? ` (${p.reason.trim()})` : ""}`);
+      `Vacated ${r.code} ${r.fullName} from bed ${r.current.bedCode} on ${p.date}${p.reason ? ` (${p.reason.trim()})` : ""}${until ? `; rent for ${month}: ${formatINR(p.rent)} for ${until.days} days` : ""}`);
   });
   await Promise.all([refreshDocs("beds", [bedId]), refreshDocs("residents", [p.residentId])]);
 }

@@ -52,9 +52,30 @@ export function billStay(
   }
   const due = existing.amountDue + amount;
   tx.update(ref, {
-    amountDue: due, status: chargeStatus(due, existing.amountPaid), updatedAt: serverTimestamp(),
+    amountDue: due, status: chargeStatus(due, existing.amountPaid), updatedAt: serverTimestamp(), days: null,
     adjustments: [...(existing.adjustments ?? []), { from: existing.amountDue, to: due, reason, at: nowISO(), by: currentUserEmail() }],
   });
+}
+
+/**
+ * Set the rent for the month someone leaves in, and clear rent billed for months after it, inside the
+ * caller's transaction. A bill never goes below what was already paid against it.
+ */
+export function billLeaving(
+  tx: Transaction, r: Resident & { id: string }, leaving: string, amount: Paise, days: number | null, charge: RentCharge | null, later: RentCharge[],
+) {
+  const month = leaving.slice(0, 7);
+  const lower = (c: RentCharge, to: Paise, reason: string, extra: Partial<RentCharge> = {}) => {
+    const due = Math.max(to, c.amountPaid);
+    if (due === c.amountDue) return;
+    tx.update(doc(db, "rentCharges", chargeId(r.id, c.month)), {
+      ...extra, amountDue: due, status: chargeStatus(due, c.amountPaid), updatedAt: serverTimestamp(),
+      adjustments: [...(c.adjustments ?? []), { from: c.amountDue, to: due, reason, at: nowISO(), by: currentUserEmail() }],
+    });
+  };
+  if (charge) lower(charge, amount, `Left on ${leaving}`, { days });
+  else if (amount > 0) tx.set(doc(db, "rentCharges", chargeId(r.id, month)), { ...newCharge(r, month, amount, "ledger"), days });
+  for (const c of later) lower(c, 0, `Left on ${leaving}, before this month`);
 }
 
 /** Residents billed monthly whose current stay began on or before the end of `month` and who have no charge yet. */
