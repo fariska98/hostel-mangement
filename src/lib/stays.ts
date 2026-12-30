@@ -1,8 +1,8 @@
-// Dormitory rooms and fixed-day stays. A dormitory is an ordinary room whose category says so, which
+// Dormitory rooms, fixed-day stays and the rent for a part month. A dormitory is an ordinary room whose category says so, which
 // means beds, occupancy and history work the same way; it only gets its own screen and its own terms.
-import { addDays, daysBetween, formatDate, todayISO } from "./dates";
+import { addDays, daysBetween, formatDate, isISODate, monthOf, todayISO } from "./dates";
 import { formatINR } from "./money";
-import type { Bed, CurrentStay, Resident, Room } from "./types";
+import type { Bed, CurrentStay, Paise, Resident, Room } from "./types";
 
 export const DORM_CATEGORY = "Dormitory";
 export const isDormCategory = (category: string) => /dorm/i.test(category);
@@ -15,6 +15,29 @@ export const termEndDate = (startDate: string, days: number) => addDays(startDat
 
 /** Residents billed every month. Fixed-day stays are billed once, for the whole stay. */
 export const isBilledMonthly = (r: Pick<Resident, "current">) => !!r.current && !r.current.term;
+
+/**
+ * Rent for the month someone joins in, by days. Every month counts as 30 days, so one day costs rent / 30:
+ * joining on the 15th is 15 days and on the 20th is 10. Joining on the 1st is a full month (null).
+ * Rounded to whole rupees.
+ */
+export function partMonthRent(startDate: string, monthlyRent: Paise): { days: number; amount: Paise } | null {
+  const day = isISODate(startDate) ? Number(startDate.slice(8)) : 1;
+  if (day === 1) return null;
+  const days = Math.max(1, 30 - day);
+  return { days, amount: Math.round((monthlyRent * days) / 3000) * 100 };
+}
+
+/** What a monthly resident owes for `month`: the full rent, or a share of it in the month they joined. */
+export function rentForMonth(r: Pick<Resident, "current" | "admissionDate">, month: string): { amount: Paise; days: number | null } {
+  const c = r.current;
+  if (!c || c.term) return { amount: 0, days: null };
+  // The admission date, not the start in this bed: moving to another bed is not joining again.
+  const start = c.monthlyFrom ?? r.admissionDate;
+  const part = start && monthOf(start) === month ? partMonthRent(start, c.monthlyRent) : null;
+  if (!part) return { amount: c.monthlyRent, days: null };
+  return { amount: c.firstRent?.month === month ? c.firstRent.amount : part.amount, days: part.days };
+}
 
 export const daysLeft = (endDate: string, today = todayISO()) => daysBetween(today, endDate);
 /** True from the day before the last day (day 14 of 15) until the person is extended or vacated. */
@@ -47,8 +70,8 @@ export function bedRates(room: Room, bed: Pick<Bed, "deck">) {
   };
 }
 
+const priceLabel = (all: Paise | null, top: Paise | null) =>
+  top === null ? (all === null ? "" : formatINR(all)) : [all !== null && `${formatINR(all)} bottom`, `${formatINR(top)} top`].filter(Boolean).join(", ");
 /** "₹5,000", or "₹5,000 bottom, ₹4,500 top" where the two differ. */
-export function roomRentLabel(room: Room) {
-  if (room.upperRent == null) return room.defaultRent === null ? "" : formatINR(room.defaultRent);
-  return [room.defaultRent !== null && `${formatINR(room.defaultRent)} bottom`, `${formatINR(room.upperRent)} top`].filter(Boolean).join(", ");
-}
+export const roomRentLabel = (room: Room) => priceLabel(room.defaultRent, room.upperRent ?? null);
+export const dayRentLabel = (room: Room) => priceLabel(room.dayRent ?? null, room.upperDayRent ?? null);

@@ -78,7 +78,7 @@ function NewResident() {
     if (allocate && !bed) return toast.error("Select a bed, or untick “Allocate a bed now”.");
     let agreed: ReturnType<typeof parseTerms> | null = null;
     try {
-      if (allocate) agreed = parseTerms(terms, dorm);
+      if (allocate) agreed = parseTerms(terms, dorm, startDate);
     } catch (err) {
       return toast.error(errMsg(err));
     }

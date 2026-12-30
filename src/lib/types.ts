@@ -36,7 +36,7 @@ export interface Room {
   capacity: number;
   defaultRent: Paise | null; // every bed, or the bottom beds when upperRent is set
   upperRent?: Paise | null; // top beds of double-deckers
-  dayRent?: Paise | null; // dormitory price per day; upperDayRent for top beds
+  dayRent?: Paise | null; // price per day for stays of some days; upperDayRent for top beds
   upperDayRent?: Paise | null;
   active: boolean;
   notes: string;
@@ -62,7 +62,7 @@ export interface Bed {
 
 export type ResidentStatus = "active" | "vacated" | "archived";
 
-/** A stay taken for a fixed number of days (dormitory), billed once instead of monthly. */
+/** A stay taken for a fixed number of days, billed once instead of monthly. */
 export interface StayTerm {
   startDate: string;
   days: number; // grows when the stay is extended
@@ -81,6 +81,10 @@ export interface CurrentStay {
   monthlyRent: Paise; // 0 for a fixed-day stay
   startDate: string;
   term?: StayTerm | null;
+  /** When monthly rent began, if later than the admission date (a fixed-day stay changed to monthly). */
+  monthlyFrom?: string | null;
+  /** Rent agreed by hand for the month of joining, instead of the share worked out by days. */
+  firstRent?: { month: string; amount: Paise } | null;
 }
 
 export interface DepositSummary {
@@ -193,6 +197,7 @@ export interface RentCharge {
   notes: string;
   adjustments: ChargeAdjustment[];
   source: "ledger" | "payment" | "import" | "stay";
+  days?: number | null; // days billed, when the person joined during the month
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

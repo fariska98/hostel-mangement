@@ -133,8 +133,8 @@ export function RoomDialog({ state, floors, categories: allCategories, dorm = fa
               };
               await saveRoom({
                 id: state?.room?.id, floorId, number, category, capacity: n, notes, defaultRent: money(rents.defaultRent),
-                upperRent: double ? money(rents.upperRent) : null, dayRent: dorm ? money(rents.dayRent) : null,
-                upperDayRent: dorm && double ? money(rents.upperDayRent) : null,
+                upperRent: double ? money(rents.upperRent) : null, dayRent: money(rents.dayRent),
+                upperDayRent: double ? money(rents.upperDayRent) : null,
                 decks: Object.fromEntries(labels.map((l) => { const p = positionOf(l); return [l, double && p !== "single" ? p : null]; })),
               });
               toast.success(dorm ? "Dormitory saved" : "Room saved");
@@ -193,17 +193,15 @@ export function RoomDialog({ state, floors, categories: allCategories, dorm = fa
               {double && (
                 <Field label="Top bed, monthly rent"><MoneyInput value={rents.upperRent} onChange={(v) => setRents({ ...rents, upperRent: v })} /></Field>
               )}
-              {dorm && (
-                <Field label={double ? "Bottom bed, price per day" : "Price per day per bed"} className={double ? undefined : "col-span-2"}>
-                  <MoneyInput value={rents.dayRent} onChange={(v) => setRents({ ...rents, dayRent: v })} />
-                </Field>
-              )}
-              {dorm && double && (
+              <Field label={double ? "Bottom bed, price per day" : "Price per day per bed"} className={double ? undefined : "col-span-2"}>
+                <MoneyInput value={rents.dayRent} onChange={(v) => setRents({ ...rents, dayRent: v })} />
+              </Field>
+              {double && (
                 <Field label="Top bed, price per day"><MoneyInput value={rents.upperDayRent} onChange={(v) => setRents({ ...rents, upperDayRent: v })} /></Field>
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              Filled in when you admit someone, and can be changed for each person. People already staying keep their rent.
+              The price per day is for people staying only some days. Both are filled in when you admit someone, and can be changed for each person. People already staying keep their rent.
               {double && " Leave the top bed empty if it costs the same."}
             </p>
           </div>
@@ -261,7 +259,7 @@ export function BedDialog({ bed, rooms, resident, onClose }: { bed: Bed | null; 
           <KV label="Bed ID">{bed.code}</KV>
           {bed.deck && <KV label="Position">{DECK_LABEL[bed.deck]} of a double-decker</KV>}
           {room && !resident && bedRates(room, bed).monthly !== null && <KV label="Usual monthly rent">{formatINR(bedRates(room, bed).monthly)}</KV>}
-          {room && !resident && dorm && bedRates(room, bed).daily !== null && <KV label="Usual price per day">{formatINR(bedRates(room, bed).daily)}</KV>}
+          {room && !resident && bedRates(room, bed).daily !== null && <KV label="Usual price per day">{formatINR(bedRates(room, bed).daily)}</KV>}
           {resident && (
             <>
               <KV label="Resident"><Link className="text-primary hover:underline" href={`/residents/view/?id=${resident.id}`}>{resident.fullName}</Link></KV>
@@ -295,7 +293,7 @@ export function BedDialog({ bed, rooms, resident, onClose }: { bed: Bed | null; 
               disabled={busy || !rid}
               onClick={() =>
                 run(async () => {
-                  await admitResident({ residentId: rid!, bedId: bed.id, startDate: date, ...parseTerms(terms, dorm) });
+                  await admitResident({ residentId: rid!, bedId: bed.id, startDate: date, ...parseTerms(terms, dorm, date) });
                   toast.success(`Admitted to ${bed.code}`);
                 })
               }

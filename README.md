@@ -12,7 +12,7 @@ A web app for running one hostel: rooms and beds, residents, monthly rent, depos
 | Area | Features |
 |---|---|
 | Rooms & Beds | Floors, rooms, categories (2-sharing, 3-sharing, plus your own), bed capacity, bed status (Available / Occupied / Maintenance), a visual floor → room → bed layout. A bed can never be given to two residents (checked inside a database transaction). |
-| Double-decker beds | In any room or dormitory, mark each bed bottom, top or single and give top and bottom beds their own monthly rent (and price per day in a dormitory). The right price fills in when a bed is chosen. |
+| Double-decker beds | In any room or dormitory, mark each bed bottom, top or single and give top and bottom beds their own monthly rent and price per day. The right price fills in when a bed is chosen. |
 | Dormitory | Its own page, listing everyone staying there. A stay can be monthly or for a number of days (7, 10, 15…) at one price, billed once. From the day before the last day (day 14 of 15) the dashboard shows an alert until the stay is extended or vacated. A room is a dormitory when its category contains "dorm". |
 | Vacated | Its own page, listing everyone who has left: last bed, joining and leaving dates, reason, unpaid rent and deposit still held. Filter by student or worker, room or dormitory and leaving date; export, print, take a payment or re-admit. |
 | Registrations | One link to share (WhatsApp, copy). New residents fill in their own details without signing in; the form waits here until you admit them. The link can be replaced or turned off. |
@@ -21,7 +21,7 @@ A web app for running one hostel: rooms and beds, residents, monthly rent, depos
 | Notes | A note on a resident (for example, who pays the rent) shows as an icon in the rent ledger, dormitory list and dashboard; click it to read or edit. |
 | Residents | Profile, photo, ID documents (private), search and filters, status Active / Vacated / Archived. History is kept. |
 | Admission, transfer, vacate | Admit to a free bed, transfer with an effective date (the old stay is closed and a new one opened), vacate with a date and reason, re-admit. |
-| Rent | Calendar month, fixed monthly rent, no pro-rata. Monthly ledger, full / partial / multiple payments, outstanding per month, rent changes for future months. |
+| Rent | Calendar month, fixed monthly rent. Someone who joins during a month pays for that month by days: rent ÷ 30 × (30 − joining date), so the 15th is 15 days and the 20th is 10; the amount can be changed at admission. Any room or dormitory bed can also be taken for some days at its price per day. Monthly ledger, full / partial / multiple payments, outstanding per month, rent changes for future months. |
 | Payments | Receipt numbers, printable receipts with the amount in words, payment modes from Settings. Mistakes are voided with a reason or edited with history kept; nothing is silently deleted. |
 | Deposits | Opening, received, adjusted against rent, refunded, balance. Each resident's deposit is tracked separately from rent. |
 | Reports | Current residents, occupancy, rent collection, resident statement, deposit balances, admission / transfer / vacate history. Filters, CSV / Excel export, print views. |

@@ -8,7 +8,7 @@ import { useStore } from "@/lib/store";
 import type { ChargeStatus, RentCharge, Resident } from "@/lib/types";
 import { chargesForMonth, generateLedger } from "@/lib/services/rent";
 import { currentMonth, lastDayOfMonth, monthLabel } from "@/lib/dates";
-import { isBilledMonthly } from "@/lib/stays";
+import { isBilledMonthly, rentForMonth } from "@/lib/stays";
 import { formatINR, paiseToNumber, sumPaise } from "@/lib/money";
 import { errMsg, naturalCompare } from "@/lib/utils-extra";
 import { exportTable } from "@/lib/export";
@@ -49,6 +49,8 @@ export default function RentLedgerPage() {
 
   const billed = new Set((charges ?? []).map((c) => c.residentId));
   const unbilled = residents.filter((r) => r.status === "active" && isBilledMonthly(r) && r.current!.startDate <= lastDayOfMonth(month) && !billed.has(r.id));
+  const toBill = unbilled.map((r) => rentForMonth(r, month));
+  const byDays = toBill.filter((x) => x.days !== null).length;
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -72,7 +74,7 @@ export default function RentLedgerPage() {
     <>
       <PageHeader
         title="Rent Ledger"
-        description="Calendar-month, fixed rent. Partial and multiple payments per month are supported."
+        description="Rent by calendar month; people who join during a month pay for their days. Partial and multiple payments per month are supported."
         actions={
           <>
             <ExportMenu
@@ -110,7 +112,7 @@ export default function RentLedgerPage() {
       {charges && unbilled.length > 0 && (
         <div className="mb-4 flex flex-col gap-3 rounded-xl border border-[#fcd98a] bg-warning-soft p-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
           <div className="text-sm text-warning-ink">
-            <b>{unbilled.length}</b> staying resident(s) are not billed for {monthLabel(month)} (≈ {formatINR(sumPaise(unbilled.map((r) => r.current!.monthlyRent)))}).
+            <b>{unbilled.length}</b> staying resident(s) are not billed for {monthLabel(month)} ({formatINR(sumPaise(toBill.map((x) => x.amount)))}).
             <div className="mt-1 text-xs opacity-80">{unbilled.slice(0, 6).map((r) => r.fullName).join(", ")}{unbilled.length > 6 ? "…" : ""}</div>
           </div>
           <Button onClick={() => setConfirmGen(true)}>Generate ledger</Button>
@@ -134,7 +136,7 @@ export default function RentLedgerPage() {
 
       {charges === null ? <LoadingBlock /> : all.length === 0 ? (
         <EmptyState title={`No rent billed for ${monthLabel(month)}`}>
-          {unbilled.length ? "Generate the ledger to bill every staying resident their fixed monthly rent." : "No staying residents for this month."}
+          {unbilled.length ? "Generate the ledger to bill every staying resident their rent." : "No staying residents for this month."}
         </EmptyState>
       ) : (
         <>
@@ -157,7 +159,7 @@ export default function RentLedgerPage() {
                     <TableCell>
                       <Link href={`/residents/view/?id=${c.residentId}`} className="font-medium hover:underline">{c.residentName}</Link>{" "}
                       <NoteButton resident={resById.get(c.residentId)} onOpen={setNote} />
-                      <div className="text-xs text-muted-foreground">{c.residentCode}{c.source === "stay" ? " · fixed-day stay" : ""}{c.adjustments?.length ? " · corrected" : ""}</div>
+                      <div className="text-xs text-muted-foreground">{c.residentCode}{c.source === "stay" ? " · fixed-day stay" : ""}{c.days ? ` · joined this month, ${c.days} day${c.days === 1 ? "" : "s"}` : ""}{c.adjustments?.length ? " · corrected" : ""}</div>
                     </TableCell>
                     <TableCell>{c.bedCode || "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatINR(c.amountDue)}</TableCell>
@@ -199,7 +201,7 @@ export default function RentLedgerPage() {
         open={confirmGen}
         onOpenChange={setConfirmGen}
         title={`Generate rent ledger for ${monthLabel(month)}?`}
-        description={`${unbilled.length} resident(s) will be billed their current fixed monthly rent (${formatINR(sumPaise(unbilled.map((r) => r.current!.monthlyRent)))} in total). No pro-rata is applied – correct individual months afterwards if you agreed a different amount.`}
+        description={`${unbilled.length} resident(s) will be billed ${formatINR(sumPaise(toBill.map((x) => x.amount)))} in total.${byDays ? ` ${byDays} joined during ${monthLabel(month)} and will be billed only for their days.` : ""} You can correct any amount afterwards.`}
         confirmLabel="Generate"
         onConfirm={async () => {
           try {

@@ -12,7 +12,7 @@ import { unpaidCharges } from "@/lib/services/rent";
 import { setRoomActive } from "@/lib/services/inventory";
 import { formatINR, paiseToNumber } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
-import { DECK_LABEL, daysLeft, daysLeftLabel, deckSuffix, isDormRoom, isEnding, roomRentLabel, roomTitle, stayRateLabel } from "@/lib/stays";
+import { DECK_LABEL, dayRentLabel, daysLeft, daysLeftLabel, deckSuffix, isDormRoom, isEnding, roomRentLabel, roomTitle, stayRateLabel } from "@/lib/stays";
 import { errMsg, naturalCompare } from "@/lib/utils-extra";
 import { exportTable } from "@/lib/export";
 import {
@@ -213,7 +213,7 @@ export default function DormitoryPage() {
                     <div>
                       <h3 className="font-medium">{roomTitle(d)}{!d.active && " (deactivated)"}</h3>
                       <p className="text-xs text-muted-foreground">
-                        {floors.find((f) => f.id === d.floorId)?.name} · {db.filter((b) => b.status === "occupied").length} of {db.length} beds taken{roomRentLabel(d) && ` · ${roomRentLabel(d)} a month`}
+                        {floors.find((f) => f.id === d.floorId)?.name} · {db.filter((b) => b.status === "occupied").length} of {db.length} beds taken{roomRentLabel(d) && ` · ${roomRentLabel(d)} a month`}{dayRentLabel(d) && ` · ${dayRentLabel(d)} a day`}
                       </p>
                     </div>
                     <Button size="sm" variant="ghost" onClick={() => setRoomDlg({ room: d, floorId: d.floorId })}><Pencil /> Edit</Button>

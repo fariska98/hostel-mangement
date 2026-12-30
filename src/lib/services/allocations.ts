@@ -4,7 +4,7 @@ import { writeAudit, nowISO, currentUserEmail } from "../audit";
 import { refreshDocs, getState } from "../store";
 import type { Allocation, Bed, CurrentStay, Floor, Paise, RentCharge, Resident, Room, StayTerm } from "../types";
 import { addDays, isISODate, monthOf } from "../dates";
-import { isDormRoom, termEndDate } from "../stays";
+import { termEndDate } from "../stays";
 import { billStay, chargeId } from "./rent";
 import { formatINR } from "../money";
 
@@ -31,10 +31,13 @@ function checkTerm(t: { days: number; amount: Paise }) {
  *  With `term` the stay is for a fixed number of days and is billed once, to the month it starts in. */
 export async function admitResident(p: {
   residentId: string; bedId: string; startDate: string; monthlyRent: Paise; term?: { days: number; amount: Paise } | null;
+  /** Rent agreed for the month of joining, when it differs from the share by days. */
+  firstRent?: Paise | null;
 }) {
   if (!isISODate(p.startDate)) throw new Error("Enter a valid admission date.");
   checkRent(p.monthlyRent);
   if (p.term) checkTerm(p.term);
+  if (p.firstRent != null) checkRent(p.firstRent);
   const term: StayTerm | null = p.term
     ? { startDate: p.startDate, days: p.term.days, endDate: termEndDate(p.startDate, p.term.days), amount: p.term.amount }
     : null;
@@ -55,6 +58,7 @@ export async function admitResident(p: {
     if (r.current) throw new Error(`${r.fullName} already has bed ${r.current.bedCode}. Use Transfer instead.`);
     if (r.status === "archived") throw new Error("Resident is archived. Restore the record before admitting.");
     const stay = stayFor(bed, allocRef.id, monthlyRent, p.startDate, term);
+    if (!term && p.firstRent != null) stay.firstRent = { month, amount: p.firstRent };
     const alloc: Omit<Allocation, "id"> = {
       residentId: p.residentId, residentName: r.fullName, residentCode: r.code,
       bedId: bed.id, roomId: bed.roomId, floorId: bed.floorId, bedCode: bed.code,
@@ -84,8 +88,10 @@ export async function admitResident(p: {
 }
 
 /** Move a resident to another bed: closes the current allocation and opens a new one.
- *  A fixed-day stay keeps its dates and price in another dormitory bed; in a room it becomes monthly. */
-export async function transferResident(p: { residentId: string; newBedId: string; effectiveDate: string; monthlyRent: Paise; note: string }) {
+ *  With `keepTerm` a fixed-day stay keeps its dates and price; otherwise it becomes monthly. */
+export async function transferResident(p: {
+  residentId: string; newBedId: string; effectiveDate: string; monthlyRent: Paise; note: string; keepTerm: boolean;
+}) {
   if (!isISODate(p.effectiveDate)) throw new Error("Enter a valid transfer date.");
   checkRent(p.monthlyRent);
   const allocRef = doc(collection(db, "allocations"));
@@ -111,9 +117,13 @@ export async function transferResident(p: { residentId: string; newBedId: string
 
     tx.update(oldAllocRef, { endDate: p.effectiveDate, status: "closed", endReason: "transfer", endNote: p.note.trim() });
     tx.update(oldBedRef, { status: "available", residentId: null, allocationId: null });
-    const term = r.current.term && isDormRoom((getState().rooms ?? []).find((x) => x.id === newBed.roomId)) ? r.current.term : null;
+    const term = p.keepTerm ? (r.current.term ?? null) : null;
     const monthlyRent = term ? 0 : p.monthlyRent;
-    const stay = stayFor(newBed, allocRef.id, monthlyRent, p.effectiveDate, term);
+    const stay: CurrentStay = {
+      ...stayFor(newBed, allocRef.id, monthlyRent, p.effectiveDate, term),
+      monthlyFrom: r.current.term && !term ? p.effectiveDate : (r.current.monthlyFrom ?? null),
+      firstRent: r.current.firstRent ?? null,
+    };
     const alloc: Omit<Allocation, "id"> = {
       residentId: p.residentId, residentName: r.fullName, residentCode: r.code,
       bedId: newBed.id, roomId: newBed.roomId, floorId: newBed.floorId, bedCode: newBed.code,

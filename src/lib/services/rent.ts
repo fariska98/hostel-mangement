@@ -8,7 +8,7 @@ import { getState, refreshDocs } from "../store";
 import type { ChargeStatus, CurrentStay, DepositTxn, DepositTxnType, Paise, Payment, RentCharge, Resident } from "../types";
 import { isISODate, isMonth, lastDayOfMonth, monthLabel } from "../dates";
 import { formatINR } from "../money";
-import { isBilledMonthly } from "../stays";
+import { isBilledMonthly, rentForMonth } from "../stays";
 
 export const chargeId = (residentId: string, month: string) => `${residentId}_${month}`;
 
@@ -32,6 +32,7 @@ function newCharge(r: Resident & { id: string }, month: string, amountDue: Paise
     residentId: r.id, residentName: r.fullName, residentCode: r.code, month, amountDue, amountPaid: 0,
     status: chargeStatus(amountDue, 0), roomNumber: r.current?.roomNumber ?? "", bedCode: r.current?.bedCode ?? "",
     floorId: r.current?.floorId ?? "", notes: "", adjustments: [], source,
+    days: source !== "stay" && isBilledMonthly(r) && rentForMonth(r, month).amount === amountDue ? rentForMonth(r, month).days : null,
     createdAt: serverTimestamp() as never, updatedAt: serverTimestamp() as never,
   };
 }
@@ -66,7 +67,7 @@ export async function ledgerPreview(month: string) {
   return { missing: residents.filter((r) => !have.has(r.id)), existing };
 }
 
-/** Generate the monthly rent ledger: one fixed-rent charge per active resident (no pro-rata, BR-03/04). */
+/** Generate the monthly rent ledger: one charge per active resident, by days in the month they joined. */
 export async function generateLedger(month: string) {
   if (!isMonth(month)) throw new Error("Choose a valid month.");
   const { missing } = await ledgerPreview(month);
@@ -75,7 +76,7 @@ export async function generateLedger(month: string) {
     const b = writeBatch(db);
     for (const r of missing.slice(i, i + 400)) {
       // create-only: the security rules refuse to overwrite an existing charge
-      b.set(doc(db, "rentCharges", chargeId(r.id, month)), newCharge(r, month, r.current!.monthlyRent, "ledger"));
+      b.set(doc(db, "rentCharges", chargeId(r.id, month)), newCharge(r, month, rentForMonth(r, month).amount, "ledger"));
     }
     if (i === 0)
       writeAudit(b, "ledger.generate", "rentLedger", month, `Generated rent ledger for ${monthLabel(month)}: ${missing.length} charge(s)`);
@@ -165,7 +166,7 @@ function applyPayment(
     due = chargeSnap.data!.amountDue;
     paid = chargeSnap.data!.amountPaid;
   } else {
-    const d = p.dueIfMissing ?? (isBilledMonthly(r) ? r.current!.monthlyRent : null);
+    const d = p.dueIfMissing ?? (isBilledMonthly(r) ? rentForMonth(r, p.month).amount : null);
     if (d === null) throw new Error(`No rent charge exists for ${monthLabel(p.month)}. Enter the rent due for that month.`);
     due = d;
     paid = 0;

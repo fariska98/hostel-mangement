@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import type { Bed, Floor, Room } from "@/lib/types";
 import { setFloorActive, setRoomActive } from "@/lib/services/inventory";
-import { DECK_LABEL, isDormRoom, roomRentLabel } from "@/lib/stays";
+import { DECK_LABEL, dayRentLabel, isDormRoom, roomRentLabel } from "@/lib/stays";
 import { errMsg, naturalCompare } from "@/lib/utils-extra";
 import { BED_STYLES, ConfirmDialog, EmptyState, LoadingBlock, NativeSelect, PageHeader } from "@/components/common";
 import { BedDialog, FloorDialog, RoomDialog } from "@/components/room-dialogs";
@@ -104,6 +104,7 @@ export default function RoomsPage() {
                             <div className="text-xs text-muted-foreground">
                               {room.category} · {room.capacity} bed{room.capacity > 1 ? "s" : ""}
                               {roomRentLabel(room) && ` · ${roomRentLabel(room)}`}
+                              {dayRentLabel(room) && <div>{dayRentLabel(room)} a day</div>}
                             </div>
                           </button>
                           <span className="text-xs tabular-nums text-muted-foreground">{rb.filter((b) => b.status === "occupied").length}/{rb.length}</span>

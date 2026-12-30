@@ -70,7 +70,7 @@ function Register() {
     setBusy(true);
     setError(null);
     try {
-      await submitRegistration(token, { ...f, days: f.stay === "dormitory" && period === "days" ? Number(days) : null });
+      await submitRegistration(token, { ...f, days: period === "days" ? Number(days) : null });
       setSent(true);
       window.scrollTo(0, 0);
     } catch (err) {
@@ -111,18 +111,16 @@ function Register() {
             <span className="text-[13px] font-medium">Where</span>
             <Choice label="Where" value={f.stay} onChange={(stay) => setF({ ...f, stay })} options={[["room", "Room"], ["dormitory", "Dormitory"]]} />
           </div>
-          {f.stay === "dormitory" && (
-            <div className="grid gap-3 sm:col-span-2">
-              <span className="text-[13px] font-medium">How long</span>
-              <Choice label="How long" value={period} onChange={setPeriod} options={[["monthly", "Monthly"], ["days", "For some days"]]} />
-              {period === "days" && (
-                <>
-                  <DayPresets value={days} onChange={setDays} />
-                  <Field label="Number of days" required className="max-w-40"><Input type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} required /></Field>
-                </>
-              )}
-            </div>
-          )}
+          <div className="grid gap-3 sm:col-span-2">
+            <span className="text-[13px] font-medium">How long</span>
+            <Choice label="How long" value={period} onChange={setPeriod} options={[["monthly", "Monthly"], ["days", "For some days"]]} />
+            {period === "days" && (
+              <>
+                <DayPresets value={days} onChange={setDays} />
+                <Field label="Number of days" required className="max-w-40"><Input type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} required /></Field>
+              </>
+            )}
+          </div>
         </fieldset>
 
         <fieldset className="grid gap-4 rounded-lg border bg-card p-5 sm:grid-cols-3">
