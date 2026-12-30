@@ -110,7 +110,7 @@ export function StayTermsFields({ value, onChange, dorm, startDate }: { value: S
             <MoneyInput value={value.rent} onChange={(r) => onChange({ ...value, rent: r })} required />
           </Field>
           {part && (
-            <Field label={`Rent for ${monthLabel(monthOf(startDate))}`} required hint={`${part.days} day${part.days === 1 ? "" : "s"} at ${formatINR(Math.round(rent! / 30))} a day = ${formatINR(part.amount)}`}>
+            <Field label={`Rent for ${monthLabel(monthOf(startDate))}`} required hint={`${part.days} of ${part.monthDays} days, counting the joining day = ${formatINR(part.amount)}`}>
               <MoneyInput value={value.first ?? paiseToRupeesString(part.amount)} onChange={(first) => onChange({ ...value, first })} required />
             </Field>
           )}

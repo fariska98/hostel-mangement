@@ -1,6 +1,6 @@
 // Dormitory rooms, fixed-day stays and the rent for a part month. A dormitory is an ordinary room whose category says so, which
 // means beds, occupancy and history work the same way; it only gets its own screen and its own terms.
-import { addDays, daysBetween, formatDate, isISODate, monthOf, todayISO } from "./dates";
+import { addDays, daysBetween, formatDate, isISODate, lastDayOfMonth, monthOf, todayISO } from "./dates";
 import { formatINR } from "./money";
 import type { Bed, CurrentStay, Paise, Resident, Room } from "./types";
 
@@ -17,15 +17,16 @@ export const termEndDate = (startDate: string, days: number) => addDays(startDat
 export const isBilledMonthly = (r: Pick<Resident, "current">) => !!r.current && !r.current.term;
 
 /**
- * Rent for the month someone joins in, by days. Every month counts as 30 days, so one day costs rent / 30:
- * joining on the 15th is 15 days and on the 20th is 10. Joining on the 1st is a full month (null).
+ * Rent for the month someone joins in, for the days they stay, counting the day they join: joining on
+ * 20 Nov is 11 of 30 days, on 20 Dec 12 of 31. Joining on the 1st is a full month (null).
  * Rounded to whole rupees.
  */
-export function partMonthRent(startDate: string, monthlyRent: Paise): { days: number; amount: Paise } | null {
+export function partMonthRent(startDate: string, monthlyRent: Paise): { days: number; monthDays: number; amount: Paise } | null {
   const day = isISODate(startDate) ? Number(startDate.slice(8)) : 1;
   if (day === 1) return null;
-  const days = Math.max(1, 30 - day);
-  return { days, amount: Math.round((monthlyRent * days) / 3000) * 100 };
+  const monthDays = Number(lastDayOfMonth(monthOf(startDate)).slice(8));
+  const days = monthDays - day + 1;
+  return { days, monthDays, amount: Math.round((monthlyRent * days) / (monthDays * 100)) * 100 };
 }
 
 /** What a monthly resident owes for `month`: the full rent, or a share of it in the month they joined. */
